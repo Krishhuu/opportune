@@ -1,0 +1,118 @@
+import { useEffect, useState } from 'react';
+import type { PersonalLearningData, SkillLevel } from '../types/personalLearning';
+import {
+  EMPTY_PERSONAL_LEARNING_DATA,
+  loadPersonalLearningData,
+  normalizeSkillKey,
+  savePersonalLearningData,
+} from '../lib/storage/personalLearning';
+
+function createId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function usePersonalLearning() {
+  const [data, setData] = useState<PersonalLearningData>(() =>
+    typeof window === 'undefined' ? EMPTY_PERSONAL_LEARNING_DATA : loadPersonalLearningData()
+  );
+
+  useEffect(() => {
+    savePersonalLearningData(data);
+  }, [data]);
+
+  const setSkillLevel = (skillName: string, level: SkillLevel) => {
+    const key = normalizeSkillKey(skillName);
+    if (!key) return;
+    setData((current) => ({
+      ...current,
+      skillLevels: { ...current.skillLevels, [key]: level },
+    }));
+  };
+
+  const renameSkillLevel = (oldName: string, newName: string, level: SkillLevel) => {
+    const oldKey = normalizeSkillKey(oldName);
+    const newKey = normalizeSkillKey(newName);
+    if (!newKey) return;
+    setData((current) => {
+      const skillLevels = { ...current.skillLevels };
+      if (oldKey !== newKey) delete skillLevels[oldKey];
+      skillLevels[newKey] = level;
+      return { ...current, skillLevels };
+    });
+  };
+
+  const deleteSkillLevel = (skillName: string) => {
+    const key = normalizeSkillKey(skillName);
+    setData((current) => {
+      const skillLevels = { ...current.skillLevels };
+      delete skillLevels[key];
+      return { ...current, skillLevels };
+    });
+  };
+
+  const addGoal = (title: string) => {
+    const cleaned = title.trim().slice(0, 120);
+    if (!cleaned) return;
+    setData((current) => ({
+      ...current,
+      goals: [...current.goals, { id: createId('goal'), title: cleaned, tasks: [] }],
+    }));
+  };
+
+  const deleteGoal = (goalId: string) => {
+    setData((current) => ({
+      ...current,
+      goals: current.goals.filter((goal) => goal.id !== goalId),
+    }));
+  };
+
+  const addTask = (goalId: string, title: string) => {
+    const cleaned = title.trim().slice(0, 160);
+    if (!cleaned) return;
+    setData((current) => ({
+      ...current,
+      goals: current.goals.map((goal) => goal.id === goalId
+        ? { ...goal, tasks: [...goal.tasks, { id: createId('task'), title: cleaned, completed: false }] }
+        : goal),
+    }));
+  };
+
+  const toggleTask = (goalId: string, taskId: string) => {
+    setData((current) => ({
+      ...current,
+      goals: current.goals.map((goal) => goal.id === goalId
+        ? { ...goal, tasks: goal.tasks.map((task) => task.id === taskId ? { ...task, completed: !task.completed } : task) }
+        : goal),
+    }));
+  };
+
+  const deleteTask = (goalId: string, taskId: string) => {
+    setData((current) => ({
+      ...current,
+      goals: current.goals.map((goal) => goal.id === goalId
+        ? { ...goal, tasks: goal.tasks.filter((task) => task.id !== taskId) }
+        : goal),
+    }));
+  };
+
+  const totalTasks = data.goals.reduce((sum, goal) => sum + goal.tasks.length, 0);
+  const completedTasks = data.goals.reduce(
+    (sum, goal) => sum + goal.tasks.filter((task) => task.completed).length,
+    0
+  );
+
+  return {
+    data,
+    setSkillLevel,
+    renameSkillLevel,
+    deleteSkillLevel,
+    addGoal,
+    deleteGoal,
+    addTask,
+    toggleTask,
+    deleteTask,
+    totalTasks,
+    completedTasks,
+    completionPercent: totalTasks ? Math.round((completedTasks / totalTasks) * 100) : 0,
+  };
+}

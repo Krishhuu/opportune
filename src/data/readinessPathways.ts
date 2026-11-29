@@ -7,7 +7,7 @@ export const INITIAL_READINESS_PATHWAYS: ReadinessPathway[] = [
     summary:
       'Close common technical skill gaps for entry-level internships, hackathons, and open-source fellowships.',
     gapNotice:
-      'Your demo profile includes Python and HTML & CSS, while several technical tracks also ask for basic JavaScript and Git.',
+      'Select an opportunity to see preparation gaps based on its listed skills and the skills in your profile.',
     relatedCategories: ['Internship', 'Hackathon', 'Fellowship', 'Learning Program'],
     steps: [
       {

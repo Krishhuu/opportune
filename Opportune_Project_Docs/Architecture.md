@@ -8,11 +8,12 @@ Deliver a coherent six-hour prototype while keeping UI, data, eligibility, relev
 - Tailwind CSS
 - React Router
 - Lucide icons
-- Local typed JSON/TypeScript opportunity dataset
-- localStorage for non-sensitive demo profile, saved items and tracker state
-- Optional AI only through a server-side endpoint; never put provider keys in browser code
+- Local typed JSON/TypeScript opportunity dataset (`src/data/opportunities.ts`) seeding a local single-user `node:sqlite` database (`opportune.local.db` via `server/sqliteApiPlugin.ts` mounted on `/api/*`)
+- Validated `localStorage` fallback (`src/lib/storage/persistence.ts`) for offline / static `browser-local` mode when `/api/*` is unavailable
+- Admin Opportunity Management (`/admin` + `/api/admin/*`) protected by backend `HttpOnly` session cookies (`dev-local-session-only` on localhost or `OPPORTUNE_ADMIN_KEY` env key)
+- Optional AI only through a server-side endpoint; never put provider keys in browser code (currently static demo fallback at `/assistant`)
 
-**Important:** localStorage is browser-local demo persistence. It is not authentication, encryption, secure multi-user storage, or a production database. Do not store secrets or sensitive personal information in it.
+**Important:** Both `localStorage` and the single-user local SQLite dev database (`local-student-default`) are development/demo persistence—not multi-user authentication, encryption at rest, or a production database. Do not store secrets or sensitive personal information.
 
 ## 3. Suggested project structure
 ```text

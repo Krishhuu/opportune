@@ -159,3 +159,13 @@ Retest required:
 ```
 
 **Final reminder:** this file is a checklist and review protocol. Findings must be based on the actual code and commands run, not assumptions from the product plan.
+
+---
+
+## 8. Phase 2 Security & QA Record (2026-11-29)
+- **Scope reviewed:** Phase 2 Modules 1–8 (`src/`, `server/sqliteApiPlugin.ts`, `db/schema.sql`, `tests/*.test.ts`).
+- **Out-of-scope / Phase 3 items:** Multi-user student authentication, production RBAC/SSO, PostgreSQL migration, encrypted storage at rest, live AI endpoints, and deployment CSP/HSTS headers.
+- **Build & test results:** `npm test` (`16 / 16` passed across 5 suites), `npm run typecheck` (`tsc --noEmit` exit `0`), `npm run build` (`vite build` exit `0`).
+- **Controls verified:** Parameterized SQLite queries, `https:`-only external URL validation, React text escaping (no `dangerouslySetInnerHTML`), zero `VITE_` secrets, minor-safe optional profile fields, backend `401`/`403` admin session guards, and offline `browser-local` unit fallback (`tests/offlinePersistence.test.ts`).
+- **Not verified:** Live Chromium offline-banner rendering under network-aborted `/api/*` (`webview_browser` lacks `page.route`).
+- **Release recommendation:** Ready for single-user hackathon demonstration; **not** production-ready for real multi-user student/minor deployment until Phase 3 authentication and authorization are implemented.

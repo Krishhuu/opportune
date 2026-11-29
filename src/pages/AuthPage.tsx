@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { MotionConfig, motion, useReducedMotion } from 'framer-motion';
 import {
   Compass,
@@ -94,13 +94,14 @@ function AmbientParticles({ reducedMotion }: { reducedMotion: boolean }) {
   );
 }
 
-export function AuthPage() {
+export function AuthPage({ initialMode }: { initialMode?: 'signin' | 'signup' }) {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { pathname } = useLocation();
+  const [searchParams] = useSearchParams();
   const shouldReduceMotion = useReducedMotion() ?? false;
   const { profile, updateProfile, showToast } = useOpportune();
 
-  const mode = searchParams.get('mode') === 'signup' ? 'signup' : 'signin';
+  const mode = initialMode ?? (pathname === '/signup' || searchParams.get('mode') === 'signup' ? 'signup' : 'signin');
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -112,7 +113,7 @@ export function AuthPage() {
   const toggleMode = (nextMode: 'signin' | 'signup') => {
     setErrorMsg(null);
     setForgotNotice(false);
-    setSearchParams(nextMode === 'signup' ? { mode: 'signup' } : {});
+    navigate(nextMode === 'signup' ? '/auth?mode=signup' : '/auth');
   };
 
   const handleSubmit = (e: FormEvent) => {

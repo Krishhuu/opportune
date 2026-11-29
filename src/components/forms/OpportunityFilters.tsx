@@ -27,6 +27,7 @@ export const ALL_CATEGORIES: Array<OpportunityCategory | 'All'> = [
   'Fellowship',
   'Research',
   'Learning Program',
+  'Mentorship',
 ];
 
 export const ALL_STAGES: Array<EducationStage | 'All'> = [

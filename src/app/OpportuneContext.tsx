@@ -39,6 +39,7 @@ interface OpportuneContextValue {
   addChecklistItem: (opportunityId: string, label: string) => void;
   updateApplicationNotes: (opportunityId: string, notes: string) => void;
   readinessPathways: ReadinessPathway[];
+  completedReadinessStepIds: string[];
   toggleReadinessStep: (pathwayId: string, stepId: string) => void;
   backendMode: 'sqlite-api' | 'browser-local';
   isHydrated: boolean;
@@ -55,6 +56,9 @@ const INITIAL_SAVED_IDS = [
   'sih-india-hackathon',
   'nptel-swayam-courses',
 ];
+const INITIAL_COMPLETED_READINESS_IDS = INITIAL_READINESS_PATHWAYS.flatMap((pathway) =>
+  pathway.steps.filter((step) => step.completed).map((step) => step.id)
+);
 
 function applyCompletedSteps(
   base: ReadinessPathway[],
@@ -83,6 +87,9 @@ export function OpportuneProvider({ children }: { children: React.ReactNode }) {
   const [readinessPathways, setReadinessPathways] = useState<ReadinessPathway[]>(
     INITIAL_READINESS_PATHWAYS
   );
+  const [completedReadinessStepIds, setCompletedReadinessStepIds] = useState<string[]>(
+    INITIAL_COMPLETED_READINESS_IDS
+  );
   const [backendMode, setBackendMode] = useState<'sqlite-api' | 'browser-local'>(
     'browser-local'
   );
@@ -101,6 +108,7 @@ export function OpportuneProvider({ children }: { children: React.ReactNode }) {
       if (loaded.savedIds) setSavedIds(loaded.savedIds);
       if (loaded.applications) setApplications(loaded.applications);
       if (loaded.completedReadinessStepIds) {
+        setCompletedReadinessStepIds(loaded.completedReadinessStepIds);
         setReadinessPathways(
           applyCompletedSteps(
             INITIAL_READINESS_PATHWAYS,
@@ -251,6 +259,13 @@ export function OpportuneProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleReadinessStep = useCallback((pathwayId: string, stepId: string) => {
+    setCompletedReadinessStepIds((prev) => {
+      const nextIds = prev.includes(stepId)
+        ? prev.filter((id) => id !== stepId)
+        : [...prev, stepId];
+      void persistReadinessStepIds(nextIds);
+      return nextIds;
+    });
     setReadinessPathways((prev) => {
       const next = prev.map((pathway) => {
         if (pathway.id !== pathwayId) return pathway;
@@ -261,10 +276,6 @@ export function OpportuneProvider({ children }: { children: React.ReactNode }) {
           ),
         };
       });
-      const completedIds = next.flatMap((p) =>
-        p.steps.filter((s) => s.completed).map((s) => s.id)
-      );
-      void persistReadinessStepIds(completedIds);
       return next;
     });
   }, []);
@@ -274,6 +285,7 @@ export function OpportuneProvider({ children }: { children: React.ReactNode }) {
     setSavedIds(INITIAL_SAVED_IDS);
     setApplications(INITIAL_DEMO_APPLICATIONS);
     setReadinessPathways(INITIAL_READINESS_PATHWAYS);
+    setCompletedReadinessStepIds(INITIAL_COMPLETED_READINESS_IDS);
     void clearAllWorkspaceState();
     showToast('Workspace reset to initial sample defaults.');
   }, [showToast]);
@@ -294,6 +306,7 @@ export function OpportuneProvider({ children }: { children: React.ReactNode }) {
         addChecklistItem,
         updateApplicationNotes,
         readinessPathways,
+        completedReadinessStepIds,
         toggleReadinessStep,
         backendMode,
         isHydrated,

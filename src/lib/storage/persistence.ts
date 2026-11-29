@@ -1,7 +1,17 @@
 import type { StudentProfile } from '../../types/student';
 import type { ApplicationRecord, ApplicationStatus } from '../../types/application';
 import type { Opportunity } from '../../types/opportunity';
-import { sanitizeAndValidateProfile } from '../validation/profileValidation';
+import { sanitizeAndValidateProfile } from '../validation/profileValidation.ts';
+import { PERSONAL_LEARNING_STORAGE_KEY } from './personalLearning.ts';
+
+const CONFIRMED_TEST_OPPORTUNITY_IDS = new Set(['opp-opportune-test-hackathon-cdj1h']);
+
+function removeConfirmedTestSavedIds(ids: string[] | null): string[] | null {
+  if (!ids) return ids;
+  const filtered = ids.filter((id) => !CONFIRMED_TEST_OPPORTUNITY_IDS.has(id));
+  if (filtered.length !== ids.length) safeWriteLocal(STORAGE_KEYS.saved, filtered);
+  return filtered;
+}
 
 const STORAGE_KEYS = {
   profile: 'opportune_profile_v2',
@@ -100,7 +110,9 @@ export function loadLocalWorkspaceState(): Omit<PersistedWorkspaceState, 'backen
   const profile = rawProfile
     ? sanitizeAndValidateProfile(rawProfile).sanitized
     : null;
-  const savedIds = validateSavedIds(safeReadLocal(STORAGE_KEYS.saved));
+  const savedIds = removeConfirmedTestSavedIds(
+    validateSavedIds(safeReadLocal(STORAGE_KEYS.saved))
+  );
   const applications = validateApplications(safeReadLocal(STORAGE_KEYS.applications));
   const completedReadinessStepIds = validateSavedIds(
     safeReadLocal(STORAGE_KEYS.readiness)
@@ -143,7 +155,7 @@ export async function loadInitialWorkspaceState(): Promise<PersistedWorkspaceSta
       const apiProfile = data.profile
         ? sanitizeAndValidateProfile(data.profile).sanitized
         : null;
-      const apiSaved = validateSavedIds(data.savedIds);
+      const apiSaved = removeConfirmedTestSavedIds(validateSavedIds(data.savedIds));
       const apiApps = validateApplications(data.applications);
       const apiReady = validateSavedIds(data.completedReadinessStepIds);
       const apiOpps = Array.isArray(data.opportunities)
@@ -233,6 +245,7 @@ export async function clearAllWorkspaceState(): Promise<void> {
     window.localStorage.removeItem(STORAGE_KEYS.saved);
     window.localStorage.removeItem(STORAGE_KEYS.applications);
     window.localStorage.removeItem(STORAGE_KEYS.readiness);
+    window.localStorage.removeItem(PERSONAL_LEARNING_STORAGE_KEY);
   } catch {
     // Ignore
   }

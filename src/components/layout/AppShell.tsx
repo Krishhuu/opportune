@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -40,6 +40,7 @@ export function AppShell({
     useOpportune();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState('');
 
@@ -77,8 +78,11 @@ export function AppShell({
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
+                ref={mobileMenuTriggerRef}
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Open navigation menu"
+                aria-haspopup="dialog"
+                aria-expanded={mobileMenuOpen}
                 className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-op-border bg-op-surface text-op-text hover:bg-op-elevated md:hidden"
               >
                 <Menu className="h-5 w-5" aria-hidden="true" />

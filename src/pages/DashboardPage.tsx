@@ -16,6 +16,8 @@ import { AppShell } from '../components/layout/AppShell';
 import { OpportunityCard } from '../components/cards/OpportunityCard';
 import { ApplicationStatusBadge } from '../components/badges/ApplicationStatusBadge';
 import { useOpportune } from '../app/OpportuneContext';
+import { usePersonalLearning } from '../app/usePersonalLearning';
+import { normalizeSkillKey } from '../lib/storage/personalLearning';
 import { evaluateOpportunityForProfile } from '../lib/matching/matchingEngine';
 import { computeProfileCompletion } from '../lib/validation/profileValidation';
 import { formatDisplayDate } from '../lib/formatters';
@@ -37,6 +39,7 @@ export function DashboardPage() {
     applications,
     readinessPathways,
   } = useOpportune();
+  const { data: learningData, totalTasks, completedTasks, completionPercent } = usePersonalLearning();
 
   const completion = useMemo(() => computeProfileCompletion(profile), [profile]);
 
@@ -61,12 +64,26 @@ export function DashboardPage() {
       .slice(0, 3);
   }, [opportunities, profile]);
 
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const upcomingDeadlines = useMemo(() => {
     return opportunities
-      .filter((opp) => opp.deadline !== null && opp.verificationStatus !== 'expired')
+      .filter((opp) =>
+        !opp.isDemo &&
+        opp.verificationStatus === 'official_source_checked' &&
+        opp.deadline !== null &&
+        opp.deadline >= todayIso
+      )
       .sort((a, b) => (a.deadline! < b.deadline! ? -1 : 1))
       .slice(0, 4);
-  }, [opportunities]);
+  }, [opportunities, todayIso]);
+
+  const savedOpportunities = useMemo(() =>
+    savedIds.flatMap((id) => {
+      const opportunity = opportunities.find((item) => item.id === id);
+      return opportunity ? [opportunity] : [];
+    }).slice(0, 4),
+  [savedIds, opportunities]);
 
   const totalSteps = readinessPathways.reduce(
     (acc, p) => acc + p.steps.length,
@@ -240,6 +257,52 @@ export function DashboardPage() {
           </Link>
         </section>
 
+        <section aria-label="Personal workspace summary" className="grid gap-5 lg:grid-cols-3">
+          <div className="min-w-0 rounded-2xl border border-op-border bg-op-surface p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-op-text">My Skills</h2>
+              <Link to="/profile#my-skills" className="text-xs font-semibold text-op-primary hover:underline">Manage →</Link>
+            </div>
+            {profile.skills.length ? (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {profile.skills.slice(0, 8).map((skill) => (
+                  <li key={skill} className="rounded-lg border border-op-border bg-op-elevated/60 px-2.5 py-1.5 text-xs text-op-text">
+                    {skill}<span className="ml-1.5 text-op-muted">· {learningData.skillLevels[normalizeSkillKey(skill)] ?? 'Level not set'}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-3 text-sm text-op-muted">Add your skills to your profile.</p>}
+          </div>
+
+          <div className="min-w-0 rounded-2xl border border-op-border bg-op-surface p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-op-text">Saved Opportunities</h2>
+              <Link to="/tracker?tab=saved" className="text-xs font-semibold text-op-primary hover:underline">View all →</Link>
+            </div>
+            {savedOpportunities.length ? (
+              <ul className="mt-3 space-y-2">
+                {savedOpportunities.map((opportunity) => (
+                  <li key={opportunity.id}>
+                    <Link to={`/opportunity/${opportunity.id}`} className="block truncate rounded-lg bg-op-elevated/60 px-3 py-2 text-sm font-medium text-op-text hover:text-op-primary">{opportunity.title}</Link>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-3 text-sm text-op-muted">No saved opportunities yet.</p>}
+          </div>
+
+          <div className="min-w-0 rounded-2xl border border-op-border bg-op-surface p-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-op-text">Personal Learning</h2>
+              <Link to="/learning" className="text-xs font-semibold text-op-primary hover:underline">Open space →</Link>
+            </div>
+            <p className="mt-3 text-2xl font-bold text-op-success">{completionPercent}%</p>
+            <p className="text-xs text-op-muted">{completedTasks} of {totalTasks} tasks complete across {learningData.goals.length} goals</p>
+            <div className="mt-3 h-2 overflow-hidden rounded-full bg-op-bg" role="progressbar" aria-label="Personal learning task completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={completionPercent}>
+              <div className="h-full rounded-full bg-op-success" style={{ width: `${completionPercent}%` }} />
+            </div>
+          </div>
+        </section>
+
         {/* Personalized Recommendations (Live Matching Engine) */}
         <section aria-labelledby="recommended-heading">
           <div className="flex flex-wrap items-end justify-between gap-3">
@@ -320,8 +383,7 @@ export function DashboardPage() {
               <Calendar className="h-4 w-4 text-op-warning" aria-hidden="true" />
             </div>
             <p className="mt-1 text-xs text-op-muted">
-              Only dates verified on official sources or explicitly listed are
-              shown here.
+                Upcoming dates for non-demo opportunities checked against official sources.
             </p>
 
             {upcomingDeadlines.length > 0 ? (
@@ -337,7 +399,7 @@ export function DashboardPage() {
                           {opp.title}
                         </p>
                         <p className="mt-0.5 text-[11px] text-op-muted">
-                          {opp.category} · {opp.isDemo ? 'Demo' : opp.sourceName}
+                          {opp.category} · {opp.sourceName}
                         </p>
                       </div>
                       <span className="shrink-0 rounded-md bg-op-warning/15 px-2 py-1 text-[11px] font-semibold text-op-warning">

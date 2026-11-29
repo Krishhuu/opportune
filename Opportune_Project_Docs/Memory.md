@@ -45,7 +45,12 @@ Minimize student data, especially for minors. No government IDs, bank details, p
 React + Vite + TypeScript + Tailwind + React Router + Lucide. Local typed dataset and localStorage for demo only. Keep matching logic separate from UI. Optional AI only through secure server-side endpoint.
 
 ## Current status
-Product definition and seven project documents are prepared. Do not assume implementation, testing, security audit or deployment is complete until verified in the repository.
+- **Phase 1 & Phase 2 (Core Opportunity Engine + Admin Management + Final MVP Hardening) are complete.**
+- **Automated tests:** `16 / 16` tests passing (`node --test tests/*.test.ts` across 4 test files / 5 suites: matching engine, profile validation & URL security, admin validation & backend authorization/CRUD, and offline `browser-local` persistence fallback).
+- **Build & typecheck:** `npm run typecheck` (`tsc --noEmit`) and `npm run build` (`vite build`) pass with exit code `0`.
+- **Catalogue:** `17` baseline records (`14` `official_source_checked`, `1` `curated_pending`, `1` `expired`, `1` `demo_data`).
+- **Architecture:** Single-user local `node:sqlite` dev database (`opportune.local.db`) via Vite middleware (`/api/*`) + validated `localStorage` fallback (`browser-local`). Admin console (`/admin`) uses backend-enforced dev-only / `OPPORTUNE_ADMIN_KEY` `HttpOnly` cookie sessions (`401`/`403` guards).
+- **Remaining unverified item:** Live Chromium rendering of offline `browser-local` banners under aborted `/api/*` network requests (covered by unit tests and code inspection; `webview_browser` lacks `page.route`).
 
 ## Next action
-Open the project folder in Google Antigravity. Ask it to read all seven documents, inspect the existing repository and report Phase 0 setup. Review the plan before asking it to implement Phase 1.
+Phase 2 is stable and ready for hackathon demonstration. **Phase 3** (multi-user authentication, per-student row-level authorization, production PostgreSQL migration, live AI server integration, and deployment security headers) has not been started.

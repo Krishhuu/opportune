@@ -19,6 +19,7 @@ import { EmptyState } from '../components/feedback/EmptyState';
 import { SelectInput } from '../components/forms/SelectInput';
 import { useOpportune } from '../app/OpportuneContext';
 import { evaluateOpportunityForProfile } from '../lib/matching/matchingEngine';
+import { assessSkillReadiness } from '../lib/readiness/readinessEngine';
 import { formatDisplayDate } from '../lib/formatters';
 import { isSafeExternalUrl, getSafeHostname } from '../lib/security/url';
 import type { ApplicationStatus } from '../types/application';
@@ -72,6 +73,7 @@ export function OpportunityDetailPage() {
   }
 
   const evaluation = evaluateOpportunityForProfile(opportunity, profile);
+  const skillReadiness = assessSkillReadiness(opportunity, profile);
   const isSaved = savedIds.includes(opportunity.id);
   const trackedRecord = applications.find(
     (app) => app.opportunityId === opportunity.id
@@ -295,6 +297,16 @@ export function OpportunityDetailPage() {
                 not alter official eligibility rules or predict selection.
               </p>
 
+              <div className="mt-4 grid gap-3 sm:grid-cols-3" aria-live="polite" aria-atomic="true">
+                <SkillSummary title="Matched skills" skills={skillReadiness.matchedSkills} empty="No matches yet." />
+                <SkillSummary title="Missing from profile" skills={skillReadiness.missingSkills} empty="No listed gaps." />
+                <SkillSummary title="Unknown requirements" skills={skillReadiness.unknownRequirements} empty="None identified." />
+              </div>
+              <div className="mt-3 flex items-center justify-between text-xs text-op-muted">
+                <span>Skill coverage</span>
+                <strong className="text-op-text">{skillReadiness.coveragePercentage === null ? 'Unknown' : `${skillReadiness.coveragePercentage}% (${skillReadiness.matchedSkills.length}/${skillReadiness.knownRequirementCount})`}</strong>
+              </div>
+
               {evaluation.missingSkills.length > 0 ? (
                 <div className="mt-4 rounded-xl border border-op-warning/25 bg-op-warning/10 p-3.5 text-xs text-op-warning">
                   <strong>Skills not yet on your profile:</strong>{' '}
@@ -316,7 +328,7 @@ export function OpportunityDetailPage() {
 
               <div className="mt-4">
                 <Link
-                  to="/readiness"
+                  to={`/readiness?opportunityId=${encodeURIComponent(opportunity.id)}`}
                   className="inline-flex items-center gap-1.5 text-sm font-semibold text-op-primary hover:underline"
                 >
                   <span>Open Readiness Pathways →</span>
@@ -468,5 +480,14 @@ export function OpportunityDetailPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+function SkillSummary({ title, skills, empty }: { title: string; skills: string[]; empty: string }) {
+  return (
+    <div className="rounded-xl border border-op-border bg-op-elevated/60 p-3">
+      <h4 className="text-xs font-semibold text-op-text">{title} ({skills.length})</h4>
+      {skills.length ? <ul className="mt-2 space-y-1 text-xs text-op-muted">{skills.map((skill) => <li key={skill}>{skill}</li>)}</ul> : <p className="mt-2 text-xs text-op-muted">{empty}</p>}
+    </div>
   );
 }

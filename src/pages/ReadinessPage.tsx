@@ -1,17 +1,37 @@
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { GraduationCap, Info, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { AppShell } from '../components/layout/AppShell';
 import { ReadinessStepCard } from '../components/cards/ReadinessStepCard';
 import { useOpportune } from '../app/OpportuneContext';
+import { assessSkillReadiness, buildOpportunityReadinessPathway } from '../lib/readiness/readinessEngine';
 
 export function ReadinessPage() {
-  const { readinessPathways, toggleReadinessStep } = useOpportune();
+  const { readinessPathways, completedReadinessStepIds, opportunities, profile, toggleReadinessStep } = useOpportune();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedOpportunityId = searchParams.get('opportunityId') ?? '';
+  const selectedOpportunity = opportunities.find((opportunity) => opportunity.id === selectedOpportunityId);
+  const skillReadiness = selectedOpportunity ? assessSkillReadiness(selectedOpportunity, profile) : null;
+  const opportunityPathway = selectedOpportunity && skillReadiness
+    ? buildOpportunityReadinessPathway(selectedOpportunity, skillReadiness.missingSkills, completedReadinessStepIds)
+    : null;
+  const pathways = (opportunityPathway ? [opportunityPathway, ...readinessPathways] : readinessPathways)
+    .map((pathway) => {
+      if (pathway.id !== 'path-foundational-programming') return pathway;
+      const listedSkills = profile.skills.slice(0, 8);
+      const skillsText = listedSkills.length
+        ? `${listedSkills.join(', ')}${profile.skills.length > listedSkills.length ? `, and ${profile.skills.length - listedSkills.length} more` : ''}`
+        : 'no skills yet';
+      return {
+        ...pathway,
+        gapNotice: `Your profile currently lists ${skillsText}. Select an opportunity above to see preparation gaps based on its listed skills.`,
+      };
+    });
 
-  const totalSteps = readinessPathways.reduce(
+  const totalSteps = pathways.reduce(
     (sum, p) => sum + p.steps.length,
     0
   );
-  const completedSteps = readinessPathways.reduce(
+  const completedSteps = pathways.reduce(
     (sum, p) => sum + p.steps.filter((s) => s.completed).length,
     0
   );
@@ -45,7 +65,7 @@ export function ReadinessPage() {
 
           <div className="shrink-0 rounded-2xl border border-op-success/30 bg-op-elevated px-5 py-4 sm:min-w-[210px]">
             <div className="flex items-center justify-between text-xs text-op-muted">
-              <span>Demo Progress</span>
+              <span>Readiness Progress</span>
               <span className="font-semibold text-op-success">
                 {overallPercent}%
               </span>
@@ -74,8 +94,51 @@ export function ReadinessPage() {
           </div>
         </div>
 
+        <section className="rounded-2xl border border-op-border bg-op-surface p-5" aria-labelledby="readiness-opportunity-heading">
+          <label id="readiness-opportunity-heading" htmlFor="readiness-opportunity" className="block text-sm font-bold text-op-text">
+            Prepare for a specific opportunity (optional)
+          </label>
+          <select
+            id="readiness-opportunity"
+            value={selectedOpportunityId}
+            onChange={(event) => {
+              const next = new URLSearchParams(searchParams);
+              if (event.target.value) next.set('opportunityId', event.target.value);
+              else next.delete('opportunityId');
+              setSearchParams(next);
+            }}
+            className="mt-2 min-h-11 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none sm:max-w-xl"
+          >
+            <option value="">Choose from the current opportunity catalogue</option>
+            {opportunities.filter((opportunity) => !opportunity.isArchived).map((opportunity) => (
+              <option key={opportunity.id} value={opportunity.id}>{opportunity.title} — {opportunity.organization}</option>
+            ))}
+          </select>
+          {selectedOpportunity && skillReadiness ? (
+            <div className="mt-4 space-y-3" aria-live="polite" aria-atomic="true">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-semibold text-op-text">Skill readiness for {selectedOpportunity.title}</h3>
+                <span className="text-sm font-bold text-op-primary">
+                  {skillReadiness.coveragePercentage === null ? 'Coverage unknown' : `${skillReadiness.coveragePercentage}% skill coverage`}
+                </span>
+              </div>
+              <p className="text-xs text-op-muted">Based only on listed opportunity skills and skills in your profile. This is preparation guidance, not an eligibility result.</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <SkillGroup title="Matched skills" items={skillReadiness.matchedSkills} empty="No listed skills matched yet." />
+                <SkillGroup title="Missing from profile" items={skillReadiness.missingSkills} empty="No listed skill gaps." />
+                <SkillGroup title="Unknown requirements" items={skillReadiness.unknownRequirements} empty="No unknown skill requirements." />
+              </div>
+              {skillReadiness.coveragePercentage !== null ? (
+                <div role="progressbar" aria-label="Skill coverage" aria-valuemin={0} aria-valuemax={100} aria-valuenow={skillReadiness.coveragePercentage} className="h-2 overflow-hidden rounded-full bg-op-bg">
+                  <div className="h-full rounded-full bg-op-success" style={{ width: `${skillReadiness.coveragePercentage}%` }} />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+
         <div className="space-y-6">
-          {readinessPathways.map((pathway) => {
+          {pathways.map((pathway) => {
             const doneCount = pathway.steps.filter((s) => s.completed).length;
 
             return (
@@ -150,5 +213,16 @@ export function ReadinessPage() {
         </div>
       </div>
     </AppShell>
+  );
+}
+
+function SkillGroup({ title, items, empty }: { title: string; items: string[]; empty: string }) {
+  return (
+    <div className="rounded-xl border border-op-border bg-op-elevated/60 p-3">
+      <h4 className="text-xs font-semibold text-op-text">{title} <span className="text-op-muted">({items.length})</span></h4>
+      {items.length ? (
+        <ul className="mt-2 space-y-1 text-xs text-op-muted">{items.map((item) => <li key={item}>{item}</li>)}</ul>
+      ) : <p className="mt-2 text-xs text-op-muted">{empty}</p>}
+    </div>
   );
 }

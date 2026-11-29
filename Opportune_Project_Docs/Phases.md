@@ -66,3 +66,11 @@ Agree interfaces before parallel work. Avoid editing the same files simultaneous
 
 ## Feature freeze
 No new features in the final hour. Fix blockers, verify the demo path, prepare fallback screenshots/data and pitch. Never fabricate user counts, outcomes or official verification.
+
+---
+
+## Actual Phase 2 Completion & Hardening Status (Verified 2026-11-29)
+- **Phase 2 (Modules 1–8) Complete:** Student Profiles (`/onboarding`, `/profile`), Real Opportunity Catalogue (`17` records in SQLite), Discovery & Search (`/discover`), Deterministic Explainable Matching (`/opportunity/:id`), Application Tracker (`/tracker`), Dashboard (`/dashboard`), Security & Privacy guardrails, and Admin Opportunity Management (`/admin` + `/api/admin/*`).
+- **Automated Verification:** `16 / 16` tests pass (`npm test`), `tsc --noEmit` passes (`npm run typecheck`), and `vite build` succeeds (`npm run build`).
+- **Offline Fallback:** Unit-tested (`tests/offlinePersistence.test.ts`) for network errors, HTTP `503`, and malformed `localStorage`; live Chromium offline-banner rendering remains unverified due to `webview_browser` lacking `page.route`.
+- **Phase 3 Scope (Not Started):** Multi-user student authentication, production RBAC/SSO, PostgreSQL migration, live server-side AI assistant, and production security headers.

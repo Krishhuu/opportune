@@ -81,7 +81,9 @@ The MVP does not submit applications on a student's behalf.
 
 **P1:** readiness pathway suggestions, richer filters, contextual AI demo/fallback, polish.
 
-**P2 / post-hackathon:** secure backend and authentication, verified ingestion workflow, scheduled freshness checks, real AI endpoint, reminders, institutional tools, localization and low-bandwidth optimizations.
+**P2 / Phase 2 implemented (single-user hackathon MVP):** Local `node:sqlite` persistence (`opportune.local.db`) with validated `localStorage` offline fallback, 17-record curated + demo catalogue, deterministic matching, and development-only admin console (`/admin` + `/api/admin/*`).
+
+**Phase 3 / post-hackathon:** Multi-user authentication and row-level authorization, production PostgreSQL migration, verified source-ingestion workflow, scheduled freshness checks, live server-side AI endpoint, reminders, institutional tools, localization and low-bandwidth optimizations.
 
 ## 7. Out of scope
 Live scraping, production-grade authentication, payments, public student profiles, social feeds, unmoderated mentor messaging, autonomous application submission, identity-document uploads, and guarantees of eligibility or selection.

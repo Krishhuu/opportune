@@ -318,6 +318,22 @@ function initDatabase(rootDir: string, schemaDir = rootDir): DatabaseSync {
       upsertOpportunityRow(db, seedOpp);
     }
   }
+
+  // This exact record was confirmed as test data. Keep it visibly classified as
+  // demo data and remove only its saved bookmark; leave associated application
+  // records and all other opportunity data untouched.
+  db.prepare(`
+    UPDATE opportunities
+    SET is_demo = 1, verification_status = 'demo_data'
+    WHERE id = ? AND title = ? AND organization = ?
+  `).run(
+    'opp-opportune-test-hackathon-cdj1h',
+    'Opportune Test',
+    'Opportune Demo'
+  );
+  db.prepare('DELETE FROM saved_opportunities WHERE opportunity_id = ?').run(
+    'opp-opportune-test-hackathon-cdj1h'
+  );
   return db;
 }
 

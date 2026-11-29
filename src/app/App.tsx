@@ -9,6 +9,7 @@ import { DashboardPage } from '../pages/DashboardPage';
 import { DiscoverPage } from '../pages/DiscoverPage';
 import { OpportunityDetailPage } from '../pages/OpportunityDetailPage';
 import { ReadinessPage } from '../pages/ReadinessPage';
+import { PersonalLearningPage } from '../pages/PersonalLearningPage';
 import { TrackerPage } from '../pages/TrackerPage';
 import { ProfilePage } from '../pages/ProfilePage';
 import { AssistantPage } from '../pages/AssistantPage';
@@ -33,12 +34,13 @@ export function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/auth" element={<AuthPage />} />
             <Route path="/login" element={<AuthPage />} />
-            <Route path="/signup" element={<AuthPage />} />
+            <Route path="/signup" element={<AuthPage initialMode="signup" />} />
             <Route path="/onboarding" element={<OnboardingPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/discover" element={<DiscoverPage />} />
             <Route path="/opportunity/:id" element={<OpportunityDetailPage />} />
             <Route path="/readiness" element={<ReadinessPage />} />
+            <Route path="/learning" element={<PersonalLearningPage />} />
             <Route path="/tracker" element={<TrackerPage />} />
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/assistant" element={<AssistantPage />} />

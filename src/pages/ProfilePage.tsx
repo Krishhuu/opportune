@@ -10,6 +10,7 @@ import {
   Database,
 } from 'lucide-react';
 import { AppShell } from '../components/layout/AppShell';
+import { MySkillsManager } from '../components/profile/MySkillsManager';
 import { SelectInput } from '../components/forms/SelectInput';
 import { useOpportune } from '../app/OpportuneContext';
 import {
@@ -205,6 +206,8 @@ export function ProfilePage() {
             </button>
           </div>
         </div>
+
+        <MySkillsManager />
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-6 lg:col-span-8">

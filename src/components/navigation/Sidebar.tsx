@@ -4,6 +4,7 @@ import {
   Compass,
   Bookmark,
   GraduationCap,
+  BookOpen,
   Sparkles,
   KanbanSquare,
   UserCircle,
@@ -23,6 +24,7 @@ export interface NavItemConfig {
     | 'discover'
     | 'saved'
     | 'readiness'
+    | 'learning'
     | 'assistant'
     | 'tracker'
     | 'profile'
@@ -34,6 +36,7 @@ export const SIDEBAR_ITEMS: NavItemConfig[] = [
   { label: 'Discover', to: '/discover', icon: Compass, matchKey: 'discover' },
   { label: 'My Opportunities', to: '/tracker?tab=saved', icon: Bookmark, matchKey: 'saved' },
   { label: 'Readiness Pathways', to: '/readiness', icon: GraduationCap, matchKey: 'readiness' },
+  { label: 'Personal Learning Space', to: '/learning', icon: BookOpen, matchKey: 'learning' },
   { label: 'AI Assistant', to: '/assistant', icon: Sparkles, matchKey: 'assistant' },
   { label: 'Application Tracker', to: '/tracker', icon: KanbanSquare, matchKey: 'tracker' },
   { label: 'My Profile', to: '/profile', icon: UserCircle, matchKey: 'profile' },
@@ -59,6 +62,8 @@ export function isNavItemActive(
       return pathname === '/tracker' && tab !== 'saved';
     case 'readiness':
       return pathname === '/readiness';
+    case 'learning':
+      return pathname === '/learning';
     case 'assistant':
       return pathname === '/assistant';
     case 'profile':
