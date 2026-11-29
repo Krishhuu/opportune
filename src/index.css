@@ -1,0 +1,143 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-op-bg: var(--op-bg);
+  --color-op-surface: var(--op-surface);
+  --color-op-elevated: var(--op-elevated);
+  --color-op-text: var(--op-text);
+  --color-op-muted: var(--op-muted);
+  --color-op-primary: var(--op-primary);
+  --color-op-primary-fg: var(--op-primary-fg);
+  --color-op-secondary: var(--op-secondary);
+  --color-op-accent: var(--op-accent);
+  --color-op-success: var(--op-success);
+  --color-op-warning: var(--op-warning);
+  --color-op-danger: var(--op-danger);
+  --color-op-border: var(--op-border);
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --op-bg: #151B2B;
+  --op-surface: #1C2438;
+  --op-elevated: #242E47;
+  --op-text: #F5F5F5;
+  --op-muted: #B4BED1;
+  --op-primary: #C7F36B;
+  --op-primary-fg: #151B2B;
+  --op-secondary: #55D6BE;
+  --op-accent: #818CF8;
+  --op-success: #55D6BE;
+  --op-warning: #E7B85C;
+  --op-danger: #F07A7A;
+  --op-border: rgba(245, 245, 245, 0.12);
+
+  /* Hero cinematic stage & 3D portal lighting */
+  --op-hero-bg: #151B2B;
+  --op-hero-surface: #1D253B;
+  --op-hero-text: #F5F5F5;
+  --op-hero-muted: #B8C2D6;
+  --op-hero-border: rgba(245, 245, 245, 0.14);
+  --op-portal-glow-1: rgba(199, 243, 107, 0.24);
+  --op-portal-glow-2: rgba(85, 214, 190, 0.2);
+  --op-portal-glow-3: rgba(129, 140, 248, 0.24);
+  --op-section-alt: #1A2235;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --op-bg: #F5F7FA;
+  --op-surface: #FFFFFF;
+  --op-elevated: #EBF0F7;
+  --op-text: #18243B;
+  --op-muted: #52627C;
+  --op-primary: #315EFB;
+  --op-primary-fg: #FFFFFF;
+  --op-secondary: #24B8A6;
+  --op-accent: #FF826E;
+  --op-success: #15806F;
+  --op-warning: #A16207;
+  --op-danger: #C93B32;
+  --op-border: rgba(24, 36, 59, 0.12);
+
+  /* Hero cinematic stage & 3D portal lighting */
+  --op-hero-bg: #18243B;
+  --op-hero-surface: #21304D;
+  --op-hero-text: #F5F7FA;
+  --op-hero-muted: #C2CEE0;
+  --op-hero-border: rgba(245, 247, 250, 0.16);
+  --op-portal-glow-1: rgba(49, 94, 251, 0.34);
+  --op-portal-glow-2: rgba(36, 184, 166, 0.24);
+  --op-portal-glow-3: rgba(255, 130, 110, 0.24);
+  --op-section-alt: #EBF0F7;
+}
+
+[data-theme="warm"] {
+  color-scheme: light;
+  --op-bg: #F2EBDD;
+  --op-surface: #FAF6EE;
+  --op-elevated: #E6DCC7;
+  --op-text: #302A25;
+  --op-muted: #665C52;
+  --op-primary: #C66B4E;
+  --op-primary-fg: #FAF6EE;
+  --op-secondary: #89966B;
+  --op-accent: #E4AC50;
+  --op-success: #556638;
+  --op-warning: #99610D;
+  --op-danger: #B03F2E;
+  --op-border: rgba(48, 42, 37, 0.14);
+
+  /* Hero cinematic stage & 3D portal lighting */
+  --op-hero-bg: #26201B;
+  --op-hero-surface: #332B24;
+  --op-hero-text: #FAF6EE;
+  --op-hero-muted: #D4C8BA;
+  --op-hero-border: rgba(250, 246, 238, 0.16);
+  --op-portal-glow-1: rgba(198, 107, 78, 0.32);
+  --op-portal-glow-2: rgba(137, 150, 107, 0.24);
+  --op-portal-glow-3: rgba(228, 172, 80, 0.26);
+  --op-section-alt: #EAE0CE;
+}
+
+@layer base {
+  html {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background-color: var(--op-bg);
+    color: var(--op-text);
+    scroll-behavior: smooth;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--op-bg);
+    color: var(--op-text);
+    overflow-x: hidden;
+    transition: background-color 0.25s ease, color 0.25s ease;
+  }
+
+  ::selection {
+    background-color: color-mix(in srgb, var(--op-primary) 28%, transparent);
+    color: var(--op-text);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--op-primary);
+    outline-offset: 2px;
+  }
+}

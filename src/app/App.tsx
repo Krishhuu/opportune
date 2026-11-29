@@ -1,0 +1,54 @@
+import { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { ThemeProvider } from './ThemeContext';
+import { OpportuneProvider } from './OpportuneContext';
+import { LandingPage } from '../pages/LandingPage';
+import { AuthPage } from '../pages/AuthPage';
+import { OnboardingPage } from '../pages/OnboardingPage';
+import { DashboardPage } from '../pages/DashboardPage';
+import { DiscoverPage } from '../pages/DiscoverPage';
+import { OpportunityDetailPage } from '../pages/OpportunityDetailPage';
+import { ReadinessPage } from '../pages/ReadinessPage';
+import { TrackerPage } from '../pages/TrackerPage';
+import { ProfilePage } from '../pages/ProfilePage';
+import { AssistantPage } from '../pages/AssistantPage';
+import { AdminPage } from '../pages/AdminPage';
+import { NotFoundPage } from '../pages/NotFoundPage';
+
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  }, [pathname]);
+  return null;
+}
+
+export function App() {
+  return (
+    <ThemeProvider>
+      <OpportuneProvider>
+        <BrowserRouter>
+          <ScrollToTop />
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/auth" element={<AuthPage />} />
+            <Route path="/login" element={<AuthPage />} />
+            <Route path="/signup" element={<AuthPage />} />
+            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/opportunity/:id" element={<OpportunityDetailPage />} />
+            <Route path="/readiness" element={<ReadinessPage />} />
+            <Route path="/tracker" element={<TrackerPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/assistant" element={<AssistantPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </BrowserRouter>
+      </OpportuneProvider>
+    </ThemeProvider>
+  );
+}
+
+export default App;
