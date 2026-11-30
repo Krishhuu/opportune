@@ -326,12 +326,18 @@ export function OpportunityDetailPage() {
                 ))}
               </ul>
 
-              <div className="mt-4">
+              <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2">
                 <Link
                   to={`/readiness?opportunityId=${encodeURIComponent(opportunity.id)}`}
                   className="inline-flex items-center gap-1.5 text-sm font-semibold text-op-primary hover:underline"
                 >
                   <span>Open Readiness Pathways →</span>
+                </Link>
+                <Link
+                  to={`/assistant?opportunityId=${encodeURIComponent(opportunity.id)}`}
+                  className="inline-flex items-center gap-1.5 text-sm font-semibold text-op-primary hover:underline"
+                >
+                  <span>Ask assistant about this opportunity →</span>
                 </Link>
               </div>
             </section>

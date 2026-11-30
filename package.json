@@ -4,6 +4,9 @@
   "private": true,
   "description": "Opportune — India-first Student Opportunity Navigator",
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -12,6 +15,7 @@
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.83.0",
     "react": "^19.3.1",
