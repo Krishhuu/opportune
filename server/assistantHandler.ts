@@ -143,6 +143,167 @@ function sanitizeContext(raw: unknown): AssistantContext {
   return result;
 }
 
+export interface NodeAssistantRequest {
+  method?: string;
+  url?: string;
+  headers?: Record<string, string | string[] | undefined> | Headers;
+  body?: unknown;
+  on?: (event: string, listener: (chunk?: unknown) => void) => void;
+  destroy?: () => void;
+}
+
+export interface NodeAssistantResponse {
+  statusCode: number;
+  setHeader: (name: string, value: string) => void;
+  end: (chunk?: string) => void;
+}
+
+export function getRequestHeader(
+  headers: Headers | Record<string, string | string[] | undefined> | undefined,
+  name: string,
+): string | undefined {
+  if (!headers) return undefined;
+  if (typeof (headers as Headers).get === 'function') {
+    return (headers as Headers).get(name) ?? undefined;
+  }
+  const plain = headers as Record<string, string | string[] | undefined>;
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(plain)) {
+    if (key.toLowerCase() === target) {
+      if (Array.isArray(value)) return value[0];
+      return typeof value === 'string' ? value : undefined;
+    }
+  }
+  return undefined;
+}
+
+function readNodeStreamBody(req: NodeAssistantRequest, maxBytes = 20_000): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    if (typeof req.on !== 'function') {
+      resolve(new Uint8Array(0));
+      return;
+    }
+    const chunks: Buffer[] = [];
+    let total = 0;
+    let settled = false;
+    req.on('data', (chunk: unknown) => {
+      if (settled) return;
+      const buf = Buffer.isBuffer(chunk)
+        ? chunk
+        : chunk instanceof Uint8Array
+          ? Buffer.from(chunk)
+          : Buffer.from(String(chunk ?? ''), 'utf8');
+      total += buf.byteLength;
+      if (total > maxBytes) {
+        settled = true;
+        reject(new Error('PAYLOAD_TOO_LARGE'));
+        req.destroy?.();
+        return;
+      }
+      chunks.push(buf);
+    });
+    req.on('end', () => {
+      if (!settled) {
+        settled = true;
+        resolve(Buffer.concat(chunks));
+      }
+    });
+    req.on('error', (err) => {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+  });
+}
+
+function writeNodeJson(res: NodeAssistantResponse, status: number, payload: Record<string, unknown>) {
+  res.statusCode = status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(payload));
+}
+
+export async function handleNodeAssistantRequest(
+  req: NodeAssistantRequest,
+  res: NodeAssistantResponse,
+  dependencies: {
+    getApiKey: () => string | undefined;
+    generate: GenerateAssistantReply;
+    onProviderError?: (diagnostic: ProviderDiagnostic) => void;
+  },
+): Promise<void> {
+  const method = (req.method || 'GET').toUpperCase();
+  const contentType = getRequestHeader(req.headers, 'content-type') || 'application/json';
+  const authorization = getRequestHeader(req.headers, 'authorization');
+  const contentLength = getRequestHeader(req.headers, 'content-length');
+
+  if (method !== 'POST') {
+    writeNodeJson(res, 405, { error: 'Use POST to send a question.' });
+    return;
+  }
+
+  if (contentLength && Number(contentLength) > 20_000) {
+    writeNodeJson(res, 413, { error: 'Request is too large.' });
+    return;
+  }
+
+  let bodyText: string;
+  if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      if (Buffer.byteLength(req.body, 'utf8') > 20_000) {
+        writeNodeJson(res, 413, { error: 'Request is too large.' });
+        return;
+      }
+      bodyText = req.body;
+    } else if (req.body instanceof Uint8Array || Buffer.isBuffer(req.body)) {
+      if (req.body.byteLength > 20_000) {
+        writeNodeJson(res, 413, { error: 'Request is too large.' });
+        return;
+      }
+      bodyText = Buffer.from(req.body).toString('utf8');
+    } else {
+      bodyText = JSON.stringify(req.body);
+      if (Buffer.byteLength(bodyText, 'utf8') > 20_000) {
+        writeNodeJson(res, 413, { error: 'Request is too large.' });
+        return;
+      }
+    }
+  } else {
+    try {
+      const bytes = await readNodeStreamBody(req, 20_000);
+      bodyText = Buffer.from(bytes).toString('utf8');
+    } catch (err) {
+      if (err instanceof Error && err.message === 'PAYLOAD_TOO_LARGE') {
+        writeNodeJson(res, 413, { error: 'Request is too large.' });
+        return;
+      }
+      writeNodeJson(res, 400, { error: 'Unable to read request body.' });
+      return;
+    }
+  }
+
+  const headers = new Headers();
+  headers.set('content-type', contentType);
+  headers.set('content-length', String(Buffer.byteLength(bodyText, 'utf8')));
+  if (authorization) {
+    headers.set('authorization', authorization);
+  }
+
+  const webRequest = new Request('http://localhost/api/assistant', {
+    method,
+    headers,
+    body: bodyText,
+  });
+
+  const response = await handleAssistantRequest(webRequest, dependencies);
+  const responseText = await response.text();
+  res.statusCode = response.status;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(responseText);
+}
+
 export async function handleAssistantRequest(
   request: Request,
   dependencies: {
@@ -151,8 +312,10 @@ export async function handleAssistantRequest(
     onProviderError?: (diagnostic: ProviderDiagnostic) => void;
   },
 ): Promise<Response> {
-  if (request.method !== 'POST') return json(405, { error: 'Use POST to send a question.' });
-  const declaredSize = Number(request.headers.get('content-length') || 0);
+  if ((request.method || 'GET').toUpperCase() !== 'POST') {
+    return json(405, { error: 'Use POST to send a question.' });
+  }
+  const declaredSize = Number(getRequestHeader(request.headers, 'content-length') || 0);
   if (declaredSize > 20_000) return json(413, { error: 'Request is too large.' });
 
   let raw: unknown;

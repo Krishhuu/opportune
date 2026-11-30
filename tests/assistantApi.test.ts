@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleAssistantRequest, sanitizeProviderDiagnostic } from '../server/assistantHandler.ts';
+import { EventEmitter } from 'node:events';
+import assistantHandlerDefault from '../api/assistant.ts';
+import {
+  getRequestHeader,
+  handleAssistantRequest,
+  handleNodeAssistantRequest,
+  sanitizeProviderDiagnostic,
+  type NodeAssistantResponse,
+} from '../server/assistantHandler.ts';
+import { geminiAssistantPlugin } from '../server/geminiAssistantPlugin.ts';
 import {
   ALTERNATIVE_GEMINI_MODEL,
   generateWithFallback,
@@ -166,4 +175,138 @@ test('does not fall back on 403 permission errors or explicit model overrides', 
       ),
   );
   assert.deepEqual(overrideModels, ['gemini-custom-override']);
+});
+
+function createMockNodeResponse(): NodeAssistantResponse & {
+  headers: Record<string, string>;
+  bodyText: string;
+} {
+  const headers: Record<string, string> = {};
+  let bodyText = '';
+  return {
+    statusCode: 200,
+    headers,
+    get bodyText() {
+      return bodyText;
+    },
+    setHeader(name: string, value: string) {
+      headers[name.toLowerCase()] = value;
+    },
+    end(chunk?: string) {
+      if (chunk) bodyText += chunk;
+    },
+  };
+}
+
+test('Vercel Node.js handler handles plain-object headers and pre-parsed req.body without headers.get()', async () => {
+  const res = createMockNodeResponse();
+  await handleNodeAssistantRequest(
+    {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer internal-test-token',
+      },
+      body: {
+        message: 'What does Opportune do?',
+        history: [],
+        context: { profile: { educationStage: 'Undergraduate' } },
+      },
+    },
+    res,
+    {
+      getApiKey: () => 'test-key',
+      generate: async (input) => {
+        assert.equal(input.message, 'What does Opportune do?');
+        return 'Opportune helps students discover and track opportunities.';
+      },
+    },
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
+  assert.deepEqual(JSON.parse(res.bodyText), {
+    reply: 'Opportune helps students discover and track opportunities.',
+  });
+});
+
+test('api/assistant.ts default export handles Vercel (req, res) with missing key and plain headers cleanly', async () => {
+  const prevKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const res = createMockNodeResponse();
+    await assistantHandlerDefault(
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: { message: 'Hello Gemini' },
+      },
+      res,
+    );
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(JSON.parse(res.bodyText), {
+      error: 'Gemini is not configured on this deployment.',
+      fallback: true,
+    });
+  } finally {
+    if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+  }
+});
+
+test('Node stream IncomingMessage and Vite geminiAssistantPlugin middleware return valid JSON for success and errors', async () => {
+  const emitter = new EventEmitter() as EventEmitter & {
+    method: string;
+    url: string;
+    headers: Record<string, string>;
+  };
+  emitter.method = 'POST';
+  emitter.url = '/';
+  emitter.headers = { 'content-type': 'application/json' };
+
+  const res = createMockNodeResponse();
+  const pending = handleNodeAssistantRequest(emitter, res, {
+    getApiKey: () => 'test-key',
+    generate: async () => 'Streamed reply ok.',
+  });
+
+  queueMicrotask(() => {
+    emitter.emit('data', Buffer.from(JSON.stringify({ message: 'Stream test' })));
+    emitter.emit('end');
+  });
+  await pending;
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(JSON.parse(res.bodyText), { reply: 'Streamed reply ok.' });
+
+  // Vite plugin middleware check (405 on GET, valid JSON)
+  type MiddlewareFn = (req: unknown, res: unknown, next: () => void) => Promise<void>;
+  let registeredFn: MiddlewareFn | null = null;
+  const plugin = geminiAssistantPlugin();
+  (plugin.configureServer as (server: unknown) => void)({
+    middlewares: {
+      use(_path: string, fn: MiddlewareFn) {
+        registeredFn = fn;
+      },
+    },
+  });
+  assert.ok(registeredFn);
+
+  const viteRes = createMockNodeResponse();
+  await (registeredFn as MiddlewareFn)(
+    { method: 'GET', url: '/', headers: {} },
+    viteRes,
+    () => {
+      throw new Error('Should not call next for /');
+    },
+  );
+  assert.equal(viteRes.statusCode, 405);
+  assert.deepEqual(JSON.parse(viteRes.bodyText), { error: 'Use POST to send a question.' });
+});
+
+test('getRequestHeader reads plain objects case-insensitively and Fetch Headers safely', () => {
+  const fetchHeaders = new Headers({ 'Content-Type': 'application/json' });
+  assert.equal(getRequestHeader(fetchHeaders, 'content-type'), 'application/json');
+  assert.equal(
+    getRequestHeader({ 'Content-Type': 'application/json', Authorization: ['Bearer abc'] }, 'authorization'),
+    'Bearer abc',
+  );
 });
