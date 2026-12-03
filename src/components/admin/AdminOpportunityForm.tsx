@@ -10,17 +10,22 @@ import {
 } from 'lucide-react';
 import type {
   CriterionRuleField,
+  DeadlineConfidence,
   EligibilityCriterion,
   Opportunity,
   OpportunityCategory,
+  RecurrencePattern,
   VerificationStatus,
 } from '../../types/opportunity';
 import type { EducationStage } from '../../types/student';
+import { getTodayIstIso } from '../../lib/lifecycle/opportunityLifecycle';
 import {
+  VALID_DEADLINE_CONFIDENCES,
   VALID_FUNDING_TYPES,
   VALID_OPPORTUNITY_CATEGORIES,
   VALID_OPPORTUNITY_MODES,
   VALID_OPPORTUNITY_STAGES,
+  VALID_RECURRENCE_PATTERNS,
   VALID_VERIFICATION_STATUSES,
   inspectOpportunityCompleteness,
   sanitizeAndValidateOpportunity,
@@ -71,7 +76,7 @@ export function AdminOpportunityForm({
   onSave,
 }: AdminOpportunityFormProps) {
   const isEdit = Boolean(initial);
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIstIso();
 
   const [title, setTitle] = useState(initial?.title ?? '');
   const [organization, setOrganization] = useState(initial?.organization ?? '');
@@ -97,6 +102,31 @@ export function AdminOpportunityForm({
   );
   const [deadline, setDeadline] = useState(initial?.deadline ?? '');
   const [deadlineNote, setDeadlineNote] = useState(initial?.deadlineNote ?? '');
+  const [cycleOpenDate, setCycleOpenDate] = useState(
+    initial?.cycleOpenDate ?? ''
+  );
+  const [cycleLabel, setCycleLabel] = useState(initial?.cycleLabel ?? '');
+  const [isRecurring, setIsRecurring] = useState(
+    Boolean(initial?.isRecurring)
+  );
+  const [recurrencePattern, setRecurrencePattern] = useState<RecurrencePattern>(
+    initial?.recurrencePattern ?? 'none'
+  );
+  const [monthlyOpenDay, setMonthlyOpenDay] = useState(
+    initial?.recurrenceConfig?.openDay !== undefined
+      ? String(initial.recurrenceConfig.openDay)
+      : ''
+  );
+  const [monthlyCloseDay, setMonthlyCloseDay] = useState(
+    initial?.recurrenceConfig?.closeDay !== undefined
+      ? String(initial.recurrenceConfig.closeDay)
+      : ''
+  );
+  const [deadlineConfidence, setDeadlineConfidence] =
+    useState<DeadlineConfidence>(initial?.deadlineConfidence ?? 'unknown');
+  const [verificationNotes, setVerificationNotes] = useState(
+    initial?.verificationNotes ?? ''
+  );
   const [mode, setMode] = useState<string>(initial?.mode ?? '');
   const [location, setLocation] = useState(initial?.location ?? '');
   const [officialUrl, setOfficialUrl] = useState(initial?.officialUrl ?? '');
@@ -169,6 +199,25 @@ export function AdminOpportunityForm({
       benefits: parseLines(benefitsText),
       deadline: deadline.trim() || null,
       deadlineNote: deadlineNote.trim() || undefined,
+      cycleOpenDate: cycleOpenDate.trim() || null,
+      cycleLabel: cycleLabel.trim(),
+      isRecurring,
+      recurrencePattern,
+      recurrenceConfig:
+        recurrencePattern === 'monthly_window'
+          ? {
+              openDay:
+                monthlyOpenDay.trim() !== ''
+                  ? Number(monthlyOpenDay.trim())
+                  : undefined,
+              closeDay:
+                monthlyCloseDay.trim() !== ''
+                  ? Number(monthlyCloseDay.trim())
+                  : undefined,
+            }
+          : {},
+      deadlineConfidence,
+      verificationNotes: verificationNotes.trim(),
       mode: (mode || null) as Opportunity['mode'],
       location: location.trim() || null,
       officialUrl: officialUrl.trim() || null,
@@ -652,6 +701,213 @@ export function AdminOpportunityForm({
             </span>
           </label>
         ) : null}
+
+        <div className="border-t border-op-border pt-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-op-text">
+            Cycle &amp; Recurrence Lifecycle
+          </h4>
+          <p className="mt-0.5 text-[11px] text-op-muted">
+            Configure cycle dates, recurring windows, and deadline confidence without inventing unconfirmed dates.
+          </p>
+
+          <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div>
+              <label
+                htmlFor="admin-opp-cycle-open"
+                className="block text-xs font-semibold text-op-text"
+              >
+                Cycle Opening Date (YYYY-MM-DD)
+              </label>
+              <input
+                id="admin-opp-cycle-open"
+                type="text"
+                value={cycleOpenDate}
+                onChange={(e) => setCycleOpenDate(e.target.value)}
+                placeholder="e.g. 2027-01-01"
+                className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-surface px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+              />
+              {mergedErrors.cycleOpenDate ? (
+                <p className="mt-1 text-xs text-op-danger">
+                  {mergedErrors.cycleOpenDate}
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-opp-cycle-label"
+                className="block text-xs font-semibold text-op-text"
+              >
+                Cycle Label
+              </label>
+              <input
+                id="admin-opp-cycle-label"
+                type="text"
+                value={cycleLabel}
+                onChange={(e) => setCycleLabel(e.target.value)}
+                placeholder="e.g. Monthly Window (1st–10th)"
+                maxLength={120}
+                className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-surface px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+              />
+              {mergedErrors.cycleLabel ? (
+                <p className="mt-1 text-xs text-op-danger">
+                  {mergedErrors.cycleLabel}
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-opp-deadline-confidence"
+                className="block text-xs font-semibold text-op-text"
+              >
+                Deadline Confidence
+              </label>
+              <select
+                id="admin-opp-deadline-confidence"
+                value={deadlineConfidence}
+                onChange={(e) =>
+                  setDeadlineConfidence(e.target.value as DeadlineConfidence)
+                }
+                className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-surface px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+              >
+                {VALID_DEADLINE_CONFIDENCES.map((dc) => (
+                  <option key={dc} value={dc}>
+                    {dc}
+                  </option>
+                ))}
+              </select>
+              {mergedErrors.deadlineConfidence ? (
+                <p className="mt-1 text-xs text-op-danger">
+                  {mergedErrors.deadlineConfidence}
+                </p>
+              ) : null}
+            </div>
+
+            <div>
+              <label
+                htmlFor="admin-opp-recurrence-pattern"
+                className="block text-xs font-semibold text-op-text"
+              >
+                Recurrence Pattern
+              </label>
+              <select
+                id="admin-opp-recurrence-pattern"
+                value={recurrencePattern}
+                onChange={(e) => {
+                  const next = e.target.value as RecurrencePattern;
+                  setRecurrencePattern(next);
+                  if (
+                    next === 'monthly_window' ||
+                    next === 'quarterly' ||
+                    next === 'annual'
+                  ) {
+                    setIsRecurring(true);
+                  }
+                }}
+                className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-surface px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+              >
+                {VALID_RECURRENCE_PATTERNS.map((pat) => (
+                  <option key={pat} value={pat}>
+                    {pat}
+                  </option>
+                ))}
+              </select>
+              {mergedErrors.recurrencePattern ? (
+                <p className="mt-1 text-xs text-op-danger">
+                  {mergedErrors.recurrencePattern}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col justify-end">
+              <label className="flex h-10 items-center gap-2 rounded-xl border border-op-border bg-op-surface px-3 text-xs font-semibold text-op-text">
+                <input
+                  id="admin-opp-is-recurring"
+                  type="checkbox"
+                  checked={isRecurring}
+                  onChange={(e) => setIsRecurring(e.target.checked)}
+                  className="h-4 w-4 rounded accent-op-primary"
+                />
+                <span>Recurring Programme</span>
+              </label>
+              {mergedErrors.isRecurring ? (
+                <p className="mt-1 text-xs text-op-danger">
+                  {mergedErrors.isRecurring}
+                </p>
+              ) : null}
+            </div>
+          </div>
+
+          {recurrencePattern === 'monthly_window' ? (
+            <div className="mt-3 grid gap-4 rounded-xl border border-op-border bg-op-surface p-3.5 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="admin-opp-open-day"
+                  className="block text-xs font-semibold text-op-text"
+                >
+                  Monthly Opening Day (1–31)
+                </label>
+                <input
+                  id="admin-opp-open-day"
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={monthlyOpenDay}
+                  onChange={(e) => setMonthlyOpenDay(e.target.value)}
+                  placeholder="1"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-elevated px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="admin-opp-close-day"
+                  className="block text-xs font-semibold text-op-text"
+                >
+                  Monthly Closing Day (1–31)
+                </label>
+                <input
+                  id="admin-opp-close-day"
+                  type="number"
+                  min={1}
+                  max={31}
+                  value={monthlyCloseDay}
+                  onChange={(e) => setMonthlyCloseDay(e.target.value)}
+                  placeholder="10"
+                  className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-elevated px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+                />
+              </div>
+              {mergedErrors.recurrenceConfig ? (
+                <p className="text-xs text-op-danger sm:col-span-2">
+                  {mergedErrors.recurrenceConfig}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="mt-3">
+            <label
+              htmlFor="admin-opp-verification-notes"
+              className="block text-xs font-semibold text-op-text"
+            >
+              Verification Notes (max 500 characters)
+            </label>
+            <textarea
+              id="admin-opp-verification-notes"
+              rows={2}
+              maxLength={500}
+              value={verificationNotes}
+              onChange={(e) => setVerificationNotes(e.target.value)}
+              placeholder="Document source verification details, recurring rules, or cycle status..."
+              className="mt-1.5 w-full rounded-xl border border-op-border bg-op-surface p-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
+            />
+            {mergedErrors.verificationNotes ? (
+              <p className="mt-1 text-xs text-op-danger">
+                {mergedErrors.verificationNotes}
+              </p>
+            ) : null}
+          </div>
+        </div>
       </div>
 
       {/* Skills, Benefits, Tags */}

@@ -4,6 +4,23 @@ import type {
   EligibilityMatchState,
   Opportunity,
 } from '../../types/opportunity';
+import { inferDisciplineDomain } from '../../data/studentOptions.ts';
+import {
+  computeOpportunityLifecycle,
+  getTodayIstIso,
+  type OpportunityLifecycleResult,
+} from '../lifecycle/opportunityLifecycle.ts';
+import {
+  evaluateOpportunityDataQuality,
+  type OpportunityDataQualityReport,
+} from '../lifecycle/opportunityQuality.ts';
+import {
+  areSkillsEquivalent,
+  doesOpportunityAlignWithDomain,
+  expandStreamTokens,
+  matchesStreamKeyword,
+  matchesYearOfStudyHint,
+} from './domainSynonyms.ts';
 
 export interface EvaluatedCriterion {
   id: string;
@@ -25,6 +42,8 @@ export type OverallEligibilityStatus =
 export interface OpportunityEvaluation {
   opportunityId: string;
   isExpired: boolean;
+  lifecycle: OpportunityLifecycleResult;
+  dataQuality: OpportunityDataQualityReport;
   eligibilityStatus: OverallEligibilityStatus;
   allCriteria: EvaluatedCriterion[];
   matchedCriteria: EvaluatedCriterion[];
@@ -38,17 +57,24 @@ export interface OpportunityEvaluation {
   suggestedNextSteps: string[];
 }
 
-function isOpportunityExpired(opportunity: Opportunity, todayIso: string): boolean {
+function isOpportunityExpired(
+  opportunity: Opportunity,
+  lifecycle: OpportunityLifecycleResult,
+): boolean {
   if (opportunity.verificationStatus === 'expired') return true;
-  if (!opportunity.deadline) return false;
-  return opportunity.deadline < todayIso;
+  if (lifecycle.cycleStatus === 'cycle_closed') {
+    // Annual/recurring programmes with a closed cycle remain distinct from permanently expired listings.
+    return !opportunity.isRecurring;
+  }
+  return false;
 }
 
 function evaluateCriterion(
   criterion: EligibilityCriterion,
   profile: StudentProfile,
   opportunity: Opportunity,
-  isExpired: boolean
+  isExpired: boolean,
+  referenceIst: string,
 ): EvaluatedCriterion {
   // 1. Deadline / Expired check
   if (criterion.field === 'deadline' || isExpired) {
@@ -58,7 +84,7 @@ function evaluateCriterion(
         label: criterion.label,
         field: criterion.field,
         status: 'not_matched',
-        profileValue: `Checked date: ${new Date().toISOString().slice(0, 10)}`,
+        profileValue: `Checked date: ${referenceIst}`,
         expectedValue: criterion.expectedValue,
         sourceReference: criterion.sourceReference,
         explanation:
@@ -106,9 +132,11 @@ function evaluateCriterion(
       };
     }
 
+    const expandedStreamTokens = expandStreamTokens(combinedCourse);
+
     if (
       criterion.excludedStreamKeywords?.some((kw) =>
-        combinedCourse.includes(kw.toLowerCase())
+        matchesStreamKeyword(expandedStreamTokens, combinedCourse, kw)
       )
     ) {
       return {
@@ -129,7 +157,7 @@ function evaluateCriterion(
       criterion.allowedStreamKeywords.length > 0
     ) {
       const matchedKw = criterion.allowedStreamKeywords.some((kw) =>
-        combinedCourse.includes(kw.toLowerCase())
+        matchesStreamKeyword(expandedStreamTokens, combinedCourse, kw)
       );
       return {
         id: criterion.id,
@@ -211,11 +239,8 @@ function evaluateCriterion(
       };
     }
 
-    const profileSkillSet = new Set(
-      profile.skills.map((s) => s.toLowerCase().trim())
-    );
     const matching = opportunity.skills.filter((req) =>
-      profileSkillSet.has(req.toLowerCase())
+      profile.skills.some((ps) => areSkillsEquivalent(ps, req))
     );
 
     return {
@@ -250,12 +275,16 @@ function evaluateCriterion(
 export function evaluateOpportunityForProfile(
   opportunity: Opportunity,
   profile: StudentProfile,
-  todayIso = new Date().toISOString().slice(0, 10)
+  referenceDate: Date | string = getTodayIstIso(),
 ): OpportunityEvaluation {
-  const isExpired = isOpportunityExpired(opportunity, todayIso);
+  const referenceIst = getTodayIstIso(referenceDate);
+  const lifecycle = computeOpportunityLifecycle(opportunity, referenceIst);
+  const dataQuality = evaluateOpportunityDataQuality(opportunity, referenceIst);
+  const isExpired = isOpportunityExpired(opportunity, lifecycle);
 
   const allCriteria: EvaluatedCriterion[] = opportunity.eligibilityCriteria.map(
-    (criterion) => evaluateCriterion(criterion, profile, opportunity, isExpired)
+    (criterion) =>
+      evaluateCriterion(criterion, profile, opportunity, isExpired, referenceIst),
   );
 
   // Additional transparent location/mode evaluation row
@@ -274,11 +303,8 @@ export function evaluateOpportunityForProfile(
         : `Opportunity is ${opportunity.mode} (${opportunity.location ?? 'location listed'}), whereas your profile prefers ${modePref}.`;
 
   // Skills comparison (separate from hard academic eligibility unless listed as required criterion)
-  const profileSkillLower = profile.skills.map((s) => s.toLowerCase());
   const matchedSkills = opportunity.skills.filter((skill) =>
-    profileSkillLower.some(
-      (ps) => ps === skill.toLowerCase() || ps.includes(skill.toLowerCase())
-    )
+    profile.skills.some((ps) => areSkillsEquivalent(ps, skill))
   );
   const missingSkills = opportunity.skills.filter(
     (skill) => !matchedSkills.includes(skill)
@@ -331,6 +357,35 @@ export function evaluateOpportunityForProfile(
   if (matchingInterests.length > 0) {
     relevance += Math.min(20, matchingInterests.length * 10);
     reasons.push(`aligns with interests (${matchingInterests.join(', ')})`);
+  } else {
+    const inferredDomain = inferDisciplineDomain(
+      profile.classOrCourse,
+      profile.specialization,
+      profile.educationStage,
+    );
+    const domainSearchText = [
+      opportunity.category,
+      opportunity.summary,
+      ...opportunity.interestTags,
+    ].join(' ');
+    if (
+      inferredDomain !== 'general' &&
+      doesOpportunityAlignWithDomain(inferredDomain, domainSearchText)
+    ) {
+      relevance += 8;
+      reasons.push('aligns with your academic discipline');
+    }
+  }
+
+  const expectedTexts = opportunity.eligibilityCriteria.map((c) => c.expectedValue);
+  if (
+    matchesYearOfStudyHint(profile.yearOfStudy, expectedTexts) ||
+    (profile.educationStage === 'Fresh Graduate' &&
+      Boolean(profile.graduationYear) &&
+      expectedTexts.some((t) => /recent graduate|fresher/i.test(t)))
+  ) {
+    relevance += 5;
+    reasons.push('fits your current year/graduate stage');
   }
 
   if (matchedSkills.length > 0) {
@@ -391,6 +446,8 @@ export function evaluateOpportunityForProfile(
   return {
     opportunityId: opportunity.id,
     isExpired,
+    lifecycle,
+    dataQuality,
     eligibilityStatus,
     allCriteria,
     matchedCriteria,

@@ -3,9 +3,13 @@ import { Search, SlidersHorizontal, ChevronDown, ChevronUp, RotateCcw } from 'lu
 import type { OpportunityCategory } from '../../types/opportunity';
 import type { EducationStage } from '../../types/student';
 import { SelectInput } from './SelectInput';
+import {
+  DISCOVER_STATUS_FILTER_OPTIONS,
+  type StatusFilterOption,
+} from '../../lib/matching/discoverFilters';
 
 export type SortOption = 'recommended' | 'deadline_asc' | 'title_asc';
-export type StatusFilterOption = 'active' | 'all' | 'expired';
+export type { StatusFilterOption };
 
 export interface FilterState {
   query: string;
@@ -256,9 +260,11 @@ export function OpportunityFilters({
                 })
               }
             >
-              <option value="active">Active Only (Hide Expired)</option>
-              <option value="all">All (Active + Expired)</option>
-              <option value="expired">Expired Only</option>
+              {DISCOVER_STATUS_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
             </SelectInput>
           </div>
         </div>

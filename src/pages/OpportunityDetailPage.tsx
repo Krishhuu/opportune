@@ -19,6 +19,7 @@ import { EmptyState } from '../components/feedback/EmptyState';
 import { SelectInput } from '../components/forms/SelectInput';
 import { useOpportune } from '../app/OpportuneContext';
 import { evaluateOpportunityForProfile } from '../lib/matching/matchingEngine';
+import { getLifecycleStateBadgeMeta } from '../lib/lifecycle/lifecyclePresentation';
 import { assessSkillReadiness } from '../lib/readiness/readinessEngine';
 import { formatDisplayDate } from '../lib/formatters';
 import { isSafeExternalUrl, getSafeHostname } from '../lib/security/url';
@@ -73,6 +74,31 @@ export function OpportunityDetailPage() {
   }
 
   const evaluation = evaluateOpportunityForProfile(opportunity, profile);
+  const lifecycleMeta = getLifecycleStateBadgeMeta(
+    evaluation.lifecycle,
+    evaluation.isExpired,
+  );
+  const lifecycleToneClasses = {
+    neutral: 'border-op-border bg-op-elevated text-op-muted',
+    success: 'border-op-success/30 bg-op-success/12 text-op-success',
+    warning: 'border-op-warning/30 bg-op-warning/12 text-op-warning',
+    danger: 'border-op-danger/30 bg-op-danger/12 text-op-danger',
+  }[lifecycleMeta.tone];
+  const effectiveOpenDate =
+    evaluation.lifecycle.activeWindowStart ?? opportunity.cycleOpenDate ?? null;
+  const effectiveDeadline =
+    evaluation.lifecycle.activeWindowEnd ?? opportunity.deadline ?? null;
+  const cycleConfirmationLabel = evaluation.lifecycle.isRecurringWindowEstimate
+    ? 'Estimated recurring window (confirm on official portal)'
+    : effectiveOpenDate || effectiveDeadline
+      ? evaluation.lifecycle.cycleStatus === 'cycle_closed'
+        ? 'Closed cycle — awaiting next official announcement'
+        : 'Confirmed from official dates'
+      : evaluation.lifecycle.cycleStatus === 'rolling'
+        ? 'Rolling applications (no fixed cutoff)'
+        : evaluation.lifecycle.cycleStatus === 'cycle_closed'
+          ? 'Awaiting next official cycle announcement'
+          : 'Unconfirmed';
   const skillReadiness = assessSkillReadiness(opportunity, profile);
   const isSaved = savedIds.includes(opportunity.id);
   const trackedRecord = applications.find(
@@ -121,6 +147,23 @@ export function OpportunityDetailPage() {
               </p>
             </div>
           </div>
+        ) : evaluation.lifecycle.cycleStatus === 'cycle_closed' ? (
+          <div
+            role="status"
+            className="flex items-start gap-3 rounded-2xl border border-op-warning/35 bg-op-warning/10 p-4 text-xs text-op-text"
+          >
+            <Info className="mt-0.5 h-5 w-5 shrink-0 text-op-warning" aria-hidden="true" />
+            <div>
+              <p className="font-bold text-op-warning">
+                Current Cycle Closed — Recurring Programme
+              </p>
+              <p className="mt-1 text-op-muted">
+                This programme&apos;s most recent cycle has closed and is awaiting
+                the next official announcement. Check the official portal for
+                upcoming cycle dates.
+              </p>
+            </div>
+          </div>
         ) : null}
 
         {/* Top header card */}
@@ -129,6 +172,12 @@ export function OpportunityDetailPage() {
             <span className="rounded-lg bg-op-primary/14 px-2.5 py-1 text-xs font-semibold text-op-primary">
               {opportunity.category}
             </span>
+            <span
+              title={lifecycleMeta.description}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${lifecycleToneClasses}`}
+            >
+              {lifecycleMeta.label}
+            </span>
             <VerificationBadge
               status={opportunity.verificationStatus}
               isDemo={opportunity.isDemo}
@@ -136,8 +185,11 @@ export function OpportunityDetailPage() {
             <DeadlineBadge
               deadline={opportunity.deadline}
               verificationStatus={opportunity.verificationStatus}
+              opportunity={opportunity}
+              lifecycle={evaluation.lifecycle}
             />
-            {!evaluation.isExpired ? (
+            {!evaluation.isExpired &&
+            evaluation.lifecycle.cycleStatus !== 'cycle_closed' ? (
               <span className="rounded-full border border-op-secondary/35 bg-op-secondary/12 px-2.5 py-1 text-xs font-medium text-op-secondary">
                 {evaluation.indicativeRelevanceScore}% Indicative Fit
               </span>
@@ -240,6 +292,124 @@ export function OpportunityDetailPage() {
                   </p>
                 )}
               </div>
+            </section>
+
+            {/* Lifecycle & Data Quality Indicators */}
+            <section
+              aria-labelledby="lifecycle-section-heading"
+              className="rounded-2xl border border-op-border bg-op-surface p-6"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3
+                  id="lifecycle-section-heading"
+                  className="text-lg font-bold text-op-text"
+                >
+                  Cycle Timeline &amp; Data Quality
+                </h3>
+                <span
+                  title={lifecycleMeta.description}
+                  className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${lifecycleToneClasses}`}
+                >
+                  {lifecycleMeta.label}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-op-muted">
+                Application cycle dates and verification quality are tracked
+                independently from profile eligibility and relevance.
+              </p>
+
+              <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                  <dt className="text-[11px] font-medium text-op-muted">
+                    Current cycle label
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-op-text">
+                    {opportunity.cycleLabel?.trim() || 'Not specified'}
+                  </dd>
+                </div>
+
+                <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                  <dt className="text-[11px] font-medium text-op-muted">
+                    Application window status
+                  </dt>
+                  <dd className="mt-1 text-sm font-semibold text-op-text">
+                    {lifecycleMeta.label} — {evaluation.lifecycle.summaryLabel}
+                  </dd>
+                </div>
+
+                {effectiveOpenDate ? (
+                  <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                    <dt className="text-[11px] font-medium text-op-muted">
+                      Cycle opening date
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-op-text">
+                      {formatDisplayDate(effectiveOpenDate)}
+                      {evaluation.lifecycle.isRecurringWindowEstimate
+                        ? ' (estimated)'
+                        : ''}
+                    </dd>
+                  </div>
+                ) : null}
+
+                {effectiveDeadline ? (
+                  <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                    <dt className="text-[11px] font-medium text-op-muted">
+                      Application deadline
+                    </dt>
+                    <dd className="mt-1 text-sm font-semibold text-op-text">
+                      {formatDisplayDate(effectiveDeadline)}
+                      {evaluation.lifecycle.isRecurringWindowEstimate
+                        ? ' (estimated)'
+                        : ''}
+                    </dd>
+                  </div>
+                ) : null}
+
+                <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                  <dt className="text-[11px] font-medium text-op-muted">
+                    Cycle confirmation
+                  </dt>
+                  <dd className="mt-1 text-xs font-medium text-op-text">
+                    {cycleConfirmationLabel}
+                  </dd>
+                </div>
+
+                <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                  <dt className="text-[11px] font-medium text-op-muted">
+                    Source verification
+                  </dt>
+                  <dd className="mt-1 text-xs font-medium text-op-text">
+                    {evaluation.dataQuality.sourceConfidence.label}
+                  </dd>
+                </div>
+
+                <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                  <dt className="text-[11px] font-medium text-op-muted">
+                    Deadline confidence
+                  </dt>
+                  <dd className="mt-1 text-xs font-medium text-op-text">
+                    {evaluation.dataQuality.deadlineConfidence.label}
+                  </dd>
+                </div>
+
+                <div className="rounded-xl border border-op-border bg-op-elevated/50 p-3">
+                  <dt className="text-[11px] font-medium text-op-muted">
+                    Last checked &amp; freshness
+                  </dt>
+                  <dd className="mt-1 text-xs font-medium text-op-text">
+                    {opportunity.lastCheckedAt
+                      ? `${formatDisplayDate(opportunity.lastCheckedAt)} · ${evaluation.dataQuality.freshness.label}`
+                      : evaluation.dataQuality.freshness.label}
+                  </dd>
+                </div>
+              </dl>
+
+              {opportunity.verificationNotes?.trim() ? (
+                <div className="mt-4 rounded-xl border border-op-border bg-op-elevated/50 p-3.5 text-xs text-op-muted">
+                  <strong className="text-op-text">Verification notes:</strong>{' '}
+                  {opportunity.verificationNotes}
+                </div>
+              ) : null}
             </section>
 
             {/* Deterministic Explainable Eligibility */}
@@ -374,7 +544,15 @@ export function OpportunityDetailPage() {
                 <div>
                   <dt className="text-xs text-op-muted">Deadline</dt>
                   <dd className="mt-1 font-medium text-op-text">
-                    {formatDisplayDate(opportunity.deadline)}
+                    {effectiveDeadline
+                      ? `${formatDisplayDate(effectiveDeadline)}${
+                          evaluation.lifecycle.isRecurringWindowEstimate
+                            ? ' (est. recurring window)'
+                            : ''
+                        }`
+                      : evaluation.lifecycle.cycleStatus === 'rolling'
+                        ? 'Rolling applications'
+                        : 'Not specified'}
                   </dd>
                   {opportunity.deadlineNote ? (
                     <p className="mt-1 text-xs text-op-muted">
@@ -444,8 +622,17 @@ export function OpportunityDetailPage() {
                   <dt className="text-op-muted">Last verified date</dt>
                   <dd className="mt-0.5 font-medium text-op-text">
                     {opportunity.lastCheckedAt
-                      ? formatDisplayDate(opportunity.lastCheckedAt)
+                      ? `${formatDisplayDate(opportunity.lastCheckedAt)} (${evaluation.dataQuality.freshness.label})`
                       : 'Not verified (demo record)'}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="text-op-muted">Record completeness</dt>
+                  <dd className="mt-0.5 font-medium text-op-text">
+                    {evaluation.dataQuality.completeness.percent}% (
+                    {evaluation.dataQuality.completeness.completedCount}/
+                    {evaluation.dataQuality.completeness.totalCount} fields)
                   </dd>
                 </div>
               </dl>
@@ -461,15 +648,30 @@ export function OpportunityDetailPage() {
               </p>
 
               {safeOfficialUrl && !evaluation.isExpired ? (
-                <a
-                  href={safeOfficialUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-op-primary px-4 py-2.5 text-sm font-semibold text-op-primary-fg hover:opacity-90"
-                >
-                  <span>Apply at {officialHost}</span>
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </a>
+                <>
+                  {evaluation.lifecycle.cycleStatus === 'cycle_closed' ? (
+                    <div className="mt-3 flex items-start gap-2 rounded-xl border border-op-warning/30 bg-op-warning/10 p-3 text-xs text-op-warning">
+                      <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        Current cycle closed — visit the official portal for
+                        next-cycle updates.
+                      </span>
+                    </div>
+                  ) : null}
+                  <a
+                    href={safeOfficialUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-op-primary px-4 py-2.5 text-sm font-semibold text-op-primary-fg hover:opacity-90"
+                  >
+                    <span>
+                      {evaluation.lifecycle.cycleStatus === 'cycle_closed'
+                        ? `Visit ${officialHost}`
+                        : `Apply at ${officialHost}`}
+                    </span>
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  </a>
+                </>
               ) : evaluation.isExpired ? (
                 <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-op-danger/30 bg-op-danger/10 p-3 text-xs text-op-danger">
                   <AlertOctagon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

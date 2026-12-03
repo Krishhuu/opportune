@@ -1,6 +1,7 @@
 import type { ReadinessPathway, ReadinessStep } from '../../types/application';
 import type { Opportunity } from '../../types/opportunity';
 import type { StudentProfile } from '../../types/student';
+import { areSkillsEquivalent, normalizeSkillToken } from '../matching/domainSynonyms.ts';
 
 export interface SkillReadiness {
   matchedSkills: string[];
@@ -11,7 +12,7 @@ export interface SkillReadiness {
 }
 
 function normalizeSkill(skill: string): string {
-  return skill.toLocaleLowerCase().replace(/[^a-z0-9+#.]/g, '');
+  return normalizeSkillToken(skill);
 }
 
 function stableHash(value: string): string {
@@ -43,12 +44,13 @@ export function assessSkillReadiness(
   }
 
   const profileSkills = Array.isArray(profile.skills)
-    ? new Set(profile.skills.filter((skill) => typeof skill === 'string').map(normalizeSkill))
-    : new Set<string>();
+    ? profile.skills.filter((skill) => typeof skill === 'string' && skill.trim())
+    : [];
   const matchedSkills: string[] = [];
   const missingSkills: string[] = [];
   for (const skill of required) {
-    (profileSkills.has(normalizeSkill(skill)) ? matchedSkills : missingSkills).push(skill.trim());
+    const isMatched = profileSkills.some((ps) => areSkillsEquivalent(ps, skill));
+    (isMatched ? matchedSkills : missingSkills).push(skill.trim());
   }
 
   return {

@@ -54,6 +54,13 @@ CREATE TABLE IF NOT EXISTS opportunities (
   interest_tags_json TEXT NOT NULL DEFAULT '[]',
   is_archived INTEGER NOT NULL DEFAULT 0,
   archived_at TEXT,
+  cycle_open_date TEXT,
+  cycle_label TEXT NOT NULL DEFAULT '',
+  is_recurring INTEGER NOT NULL DEFAULT 0,
+  recurrence_pattern TEXT NOT NULL DEFAULT 'none',
+  recurrence_config_json TEXT NOT NULL DEFAULT '{}',
+  deadline_confidence TEXT NOT NULL DEFAULT 'unknown',
+  verification_notes TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL DEFAULT ''
 );

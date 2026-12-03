@@ -12,9 +12,45 @@ export type OpportunityCategory =
 
 export type VerificationStatus =
   | 'official_source_checked'
+  | 'official_source_unverified'
+  | 'secondary_source_only'
   | 'curated_pending'
   | 'demo_data'
   | 'expired';
+
+export type SourceConfidence =
+  | 'official_source_checked'
+  | 'official_source_unverified'
+  | 'secondary_source_only'
+  | 'curated_pending'
+  | 'demo_data';
+
+export type RecurrencePattern =
+  | 'none'
+  | 'monthly_window'
+  | 'quarterly'
+  | 'annual'
+  | 'rolling';
+
+export interface RecurrenceConfig {
+  openDay?: number;
+  closeDay?: number;
+}
+
+export type DeadlineConfidence =
+  | 'verified_fixed_date'
+  | 'recurring_window'
+  | 'rolling'
+  | 'cycle_closed_awaiting_next'
+  | 'unknown';
+
+export type CycleStatus =
+  | 'upcoming'
+  | 'open'
+  | 'closing_soon'
+  | 'rolling'
+  | 'cycle_closed'
+  | 'unknown';
 
 export type EligibilityMatchState = 'matched' | 'not_matched' | 'unknown';
 
@@ -77,6 +113,13 @@ export interface Opportunity {
   interestTags: string[];
   isArchived?: boolean;
   archivedAt?: string | null;
+  cycleOpenDate?: string | null;
+  cycleLabel?: string;
+  isRecurring?: boolean;
+  recurrencePattern?: RecurrencePattern;
+  recurrenceConfig?: RecurrenceConfig;
+  deadlineConfidence?: DeadlineConfidence;
+  verificationNotes?: string;
   createdAt?: string;
   updatedAt?: string;
 }

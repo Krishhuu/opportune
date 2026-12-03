@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
-import { Moon, Sun, Palette, Check, ChevronDown } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Moon, Sun, Palette, Sparkles, Monitor, Sliders, Check, ChevronDown } from 'lucide-react';
 import { useTheme, type OpportuneTheme } from '../../app/ThemeContext';
 
 const THEME_OPTIONS: Array<{
@@ -30,6 +31,27 @@ const THEME_OPTIONS: Array<{
     swatch: ['#F2EBDD', '#C66B4E'],
     Icon: Palette,
   },
+  {
+    id: 'aurora',
+    label: 'Aurora',
+    description: 'Muted slate, lavender & teal',
+    swatch: ['#101820', '#9B91C8'],
+    Icon: Sparkles,
+  },
+  {
+    id: 'system',
+    label: 'System',
+    description: 'Follows OS preference',
+    swatch: ['#151B2B', '#F5F7FA'],
+    Icon: Monitor,
+  },
+  {
+    id: 'custom',
+    label: 'Custom',
+    description: 'Your saved 3D palette',
+    swatch: ['#18232D', '#72B7AE'],
+    Icon: Sliders,
+  },
 ];
 
 interface ThemeSwitcherProps {
@@ -37,7 +59,7 @@ interface ThemeSwitcherProps {
 }
 
 export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -128,14 +150,19 @@ export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
                   >
                     <Icon
                       className="h-3.5 w-3.5 drop-shadow-xs"
-                      style={{ color: id === 'dark' ? '#F5F5F5' : '#18243B' }}
+                      style={{
+                        color:
+                          id === 'dark' || id === 'aurora' ? '#EEF2FF' : '#18243B',
+                      }}
                       aria-hidden="true"
                     />
                   </span>
                   <div className="min-w-0">
                     <p className="text-xs font-semibold text-op-text">{label}</p>
                     <p className="truncate text-[10px] text-op-muted">
-                      {description}
+                      {id === 'system'
+                        ? `OS: ${resolvedTheme === 'light' ? 'Light' : 'Dark'}`
+                        : description}
                     </p>
                   </div>
                 </div>
@@ -145,6 +172,16 @@ export function ThemeSwitcher({ compact = false }: ThemeSwitcherProps) {
               </button>
             );
           })}
+          <div className="mt-1 border-t border-op-border pt-1">
+            <Link
+              to="/appearance"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-semibold text-op-primary hover:bg-op-elevated"
+            >
+              <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Appearance Studio...</span>
+            </Link>
+          </div>
         </div>
       ) : null}
     </div>

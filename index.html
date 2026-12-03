@@ -18,10 +18,26 @@
       (function () {
         try {
           var saved = localStorage.getItem('opportune_theme');
-          if (saved === 'dark' || saved === 'light' || saved === 'warm') {
-            document.documentElement.setAttribute('data-theme', saved);
-          } else {
-            document.documentElement.setAttribute('data-theme', 'dark');
+          var resolved = 'dark';
+          if (saved === 'dark' || saved === 'light' || saved === 'warm' || saved === 'aurora' || saved === 'custom') {
+            resolved = saved;
+          } else if (saved === 'system') {
+            var prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+            resolved = prefersLight ? 'light' : 'dark';
+          }
+          document.documentElement.setAttribute('data-theme', resolved);
+          document.documentElement.setAttribute('data-theme-preference', saved || 'dark');
+          if (resolved === 'custom') {
+            var rawPalette = localStorage.getItem('opportune_custom_palette');
+            if (rawPalette) {
+              var p = JSON.parse(rawPalette);
+              var map = { bg: '--op-bg', surface: '--op-surface', elevated: '--op-elevated', primary: '--op-primary', secondary: '--op-secondary', accent: '--op-accent', text: '--op-text', muted: '--op-muted', border: '--op-border' };
+              for (var k in map) {
+                if (typeof p[k] === 'string' && /^#[0-9a-fA-F]{6}$/.test(p[k])) {
+                  document.documentElement.style.setProperty(map[k], p[k]);
+                }
+              }
+            }
           }
         } catch (e) {
           document.documentElement.setAttribute('data-theme', 'dark');

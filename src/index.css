@@ -33,6 +33,11 @@
   --op-danger: #F07A7A;
   --op-border: rgba(245, 245, 245, 0.12);
 
+  /* Focus & shadow tokens */
+  --op-focus-ring: #C7F36B;
+  --op-shadow-sm: 0 2px 8px rgba(7, 10, 20, 0.35);
+  --op-shadow-lg: 0 18px 40px rgba(7, 10, 20, 0.52);
+
   /* Hero cinematic stage & 3D portal lighting */
   --op-hero-bg: #151B2B;
   --op-hero-surface: #1D253B;
@@ -60,6 +65,16 @@
   --op-warning: #A16207;
   --op-danger: #C93B32;
   --op-border: rgba(24, 36, 59, 0.12);
+
+  /* Focus & shadow tokens */
+  --op-focus-ring: #C7F36B;
+  --op-shadow-sm: 0 2px 8px rgba(7, 10, 20, 0.35);
+  --op-shadow-lg: 0 18px 40px rgba(7, 10, 20, 0.52);
+
+  /* Focus & shadow tokens */
+  --op-focus-ring: #315EFB;
+  --op-shadow-sm: 0 2px 8px rgba(24, 36, 59, 0.08);
+  --op-shadow-lg: 0 18px 36px rgba(24, 36, 59, 0.14);
 
   /* Hero cinematic stage & 3D portal lighting */
   --op-hero-bg: #18243B;
@@ -89,6 +104,16 @@
   --op-danger: #B03F2E;
   --op-border: rgba(48, 42, 37, 0.14);
 
+  /* Focus & shadow tokens */
+  --op-focus-ring: #C7F36B;
+  --op-shadow-sm: 0 2px 8px rgba(7, 10, 20, 0.35);
+  --op-shadow-lg: 0 18px 40px rgba(7, 10, 20, 0.52);
+
+  /* Focus & shadow tokens */
+  --op-focus-ring: #C66B4E;
+  --op-shadow-sm: 0 2px 8px rgba(48, 42, 37, 0.08);
+  --op-shadow-lg: 0 18px 36px rgba(48, 42, 37, 0.14);
+
   /* Hero cinematic stage & 3D portal lighting */
   --op-hero-bg: #26201B;
   --op-hero-surface: #332B24;
@@ -99,6 +124,39 @@
   --op-portal-glow-2: rgba(137, 150, 107, 0.24);
   --op-portal-glow-3: rgba(228, 172, 80, 0.26);
   --op-section-alt: #EAE0CE;
+}
+
+[data-theme="aurora"] {
+  color-scheme: dark;
+  --op-bg: #101820;
+  --op-surface: #18232D;
+  --op-elevated: #202E39;
+  --op-text: #E8EDF0;
+  --op-muted: #A4B0B8;
+  --op-primary: #9B91C8;
+  --op-primary-fg: #101820;
+  --op-secondary: #72B7AE;
+  --op-accent: #91B6C9;
+  --op-success: #68B684;
+  --op-warning: #D8AD62;
+  --op-danger: #D97E88;
+  --op-border: #34434D;
+
+  /* Focus & shadow tokens */
+  --op-focus-ring: #9B91C8;
+  --op-shadow-sm: 0 2px 6px rgba(6, 10, 14, 0.32);
+  --op-shadow-lg: 0 12px 28px rgba(6, 10, 14, 0.45);
+
+  /* Hero & 3D portal restrained tokens */
+  --op-hero-bg: #101820;
+  --op-hero-surface: #18232D;
+  --op-hero-text: #E8EDF0;
+  --op-hero-muted: #A4B0B8;
+  --op-hero-border: #34434D;
+  --op-portal-glow-1: rgba(155, 145, 200, 0.16);
+  --op-portal-glow-2: rgba(114, 183, 174, 0.14);
+  --op-portal-glow-3: rgba(145, 182, 201, 0.14);
+  --op-section-alt: #141E27;
 }
 
 @layer base {
@@ -137,7 +195,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid var(--op-primary) !important;
+    outline: 3px solid var(--op-focus-ring) !important;
     outline-offset: 3px !important;
     border-radius: 0.25rem;
   }

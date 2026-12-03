@@ -10,6 +10,9 @@ import {
 } from 'lucide-react';
 import type { Opportunity } from '../../types/opportunity';
 import type { OpportunityEvaluation } from '../../lib/matching/matchingEngine';
+import { computeOpportunityLifecycle } from '../../lib/lifecycle/opportunityLifecycle';
+import { evaluateOpportunityDataQuality } from '../../lib/lifecycle/opportunityQuality';
+import { getLifecycleStateBadgeMeta } from '../../lib/lifecycle/lifecyclePresentation';
 import { VerificationBadge } from '../badges/VerificationBadge';
 import { DeadlineBadge } from '../badges/DeadlineBadge';
 
@@ -28,6 +31,20 @@ export function OpportunityCard({
   evaluation,
   showRecommendationNote = false,
 }: OpportunityCardProps) {
+  const lifecycle =
+    evaluation?.lifecycle ?? computeOpportunityLifecycle(opportunity);
+  const dataQuality =
+    evaluation?.dataQuality ?? evaluateOpportunityDataQuality(opportunity);
+  const isExpired =
+    evaluation?.isExpired ?? opportunity.verificationStatus === 'expired';
+  const lifecycleMeta = getLifecycleStateBadgeMeta(lifecycle, isExpired);
+  const lifecycleToneClasses = {
+    neutral: 'border-op-border bg-op-elevated text-op-muted',
+    success: 'border-op-success/30 bg-op-success/12 text-op-success',
+    warning: 'border-op-warning/30 bg-op-warning/12 text-op-warning',
+    danger: 'border-op-danger/30 bg-op-danger/12 text-op-danger',
+  }[lifecycleMeta.tone];
+
   const eligBadge = evaluation
     ? {
         likely_aligned: {
@@ -61,7 +78,16 @@ export function OpportunityCard({
             <span className="rounded-lg bg-op-primary/14 px-2.5 py-1 text-xs font-semibold text-op-primary">
               {opportunity.category}
             </span>
-            {showRecommendationNote && evaluation && !evaluation.isExpired ? (
+            <span
+              title={lifecycleMeta.description}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-medium ${lifecycleToneClasses}`}
+            >
+              {lifecycleMeta.label}
+            </span>
+            {showRecommendationNote &&
+            evaluation &&
+            !evaluation.isExpired &&
+            lifecycle.cycleStatus !== 'cycle_closed' ? (
               <span
                 title="Indicative recommendation score based on profile alignment — not official eligibility"
                 className="rounded-lg bg-op-secondary/14 px-2.5 py-1 text-xs font-medium text-op-secondary"
@@ -113,6 +139,8 @@ export function OpportunityCard({
           <DeadlineBadge
             deadline={opportunity.deadline}
             verificationStatus={opportunity.verificationStatus}
+            opportunity={opportunity}
+            lifecycle={lifecycle}
           />
           <span className="inline-flex items-center gap-1.5 rounded-md border border-op-border bg-op-elevated px-2.5 py-1 text-xs text-op-muted">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-op-secondary" aria-hidden="true" />
@@ -120,6 +148,20 @@ export function OpportunityCard({
               {opportunity.mode ?? 'Mode not specified'}
               {opportunity.location ? ` · ${opportunity.location}` : ''}
             </span>
+          </span>
+        </div>
+
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-op-muted">
+          {opportunity.cycleLabel ? (
+            <span className="font-medium text-op-text/85">
+              {opportunity.cycleLabel}
+            </span>
+          ) : null}
+          <span title="Deadline confidence — separate from source verification and eligibility">
+            {dataQuality.deadlineConfidence.label}
+          </span>
+          <span title="Verification freshness — how recently this listing was checked">
+            {dataQuality.freshness.label}
           </span>
         </div>
 

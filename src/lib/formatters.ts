@@ -1,3 +1,9 @@
+import {
+  diffCalendarDays,
+  getTodayIstIso,
+  isValidIsoCalendarDate,
+} from './lifecycle/opportunityLifecycle.ts';
+
 /**
  * Formats an ISO date string (YYYY-MM-DD) into a readable Indian-friendly date,
  * or returns "Not specified" when null/empty/invalid.
@@ -14,26 +20,22 @@ export function formatDisplayDate(dateStr: string | null | undefined): string {
 }
 
 /**
- * Computes whole days remaining relative to a fixed demo reference or current local date.
- * Returns null if deadline is null/invalid.
+ * Computes whole days remaining relative to Asia/Kolkata (IST) calendar date.
+ * Returns neutral status if deadline is null/invalid.
  */
 export function getDeadlineStatus(
   deadline: string | null | undefined,
-  verificationStatus?: string
+  verificationStatus?: string,
+  referenceDate: Date | string = new Date(),
 ): { label: string; tone: 'neutral' | 'warning' | 'danger' | 'success' } {
   if (verificationStatus === 'expired') {
     return { label: 'Expired', tone: 'danger' };
   }
-  if (!deadline) {
+  if (!isValidIsoCalendarDate(deadline)) {
     return { label: 'Deadline not specified', tone: 'neutral' };
   }
-  const parsed = new Date(`${deadline}T23:59:59`);
-  if (Number.isNaN(parsed.getTime())) {
-    return { label: 'Deadline not specified', tone: 'neutral' };
-  }
-  const now = new Date();
-  const diffMs = parsed.getTime() - now.getTime();
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+  const todayIst = getTodayIstIso(referenceDate);
+  const diffDays = diffCalendarDays(todayIst, deadline);
   if (diffDays < 0) {
     return { label: `Closed ${formatDisplayDate(deadline)}`, tone: 'danger' };
   }

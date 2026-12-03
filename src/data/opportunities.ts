@@ -68,7 +68,8 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     skills: ['Research', 'Technical Writing', 'Data Literacy', 'Problem Solving'],
     experienceRecommended: false,
     deadline: '2026-11-30',
-    deadlineNote: 'Online application closes 30 Nov 2026 for the 2027 cycle',
+    deadlineNote:
+      '2027 cycle application closed on 30 Nov 2026. Check ias.ac.in for selection updates or future annual cycles.',
     location: 'Research Institutions across India',
     mode: 'In-person',
     benefits: [
@@ -84,6 +85,14 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     fundingType: 'Funded / Stipend',
     readinessTags: ['Write a clear research interest note', 'Organize Class 10–present core marks'],
     interestTags: ['Research', 'Science', 'Engineering', 'Mathematics & Logic'],
+    cycleOpenDate: null,
+    cycleLabel: '2027 Cycle (Closed)',
+    isRecurring: true,
+    recurrencePattern: 'annual',
+    recurrenceConfig: {},
+    deadlineConfidence: 'cycle_closed_awaiting_next',
+    verificationNotes:
+      '2027 cycle closed on 30 Nov 2026. Programme recurs annually; awaiting next official cycle announcement.',
   },
 
   // 2. INTERNSHIP (Active monthly cycle 1st–10th)
@@ -146,6 +155,14 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     fundingType: 'Free / Unpaid',
     readinessTags: ['Prepare academic transcripts', 'Draft policy domain interest summary'],
     interestTags: ['Public Policy', 'Research', 'Civic Tech'],
+    cycleOpenDate: null,
+    cycleLabel: 'Monthly Window (1st–10th)',
+    isRecurring: true,
+    recurrencePattern: 'monthly_window',
+    recurrenceConfig: { openDay: 1, closeDay: 10 },
+    deadlineConfidence: 'recurring_window',
+    verificationNotes:
+      'Official portal (workforindia.niti.gov.in) accepts applications from 1st to 10th of each month.',
   },
 
   // 3. SCHOLARSHIP — INSPIRE-SHE
@@ -351,7 +368,7 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     isDemo: false,
     fundingType: 'Funded / Stipend',
     readinessTags: ['Verify institution AICTE approval status'],
-    interestTags: ['Web Development', 'Open Source', 'Design & Accessibility'],
+    interestTags: ['Engineering', 'Technical Education', 'Financial Aid'],
   },
 
   // 6. INTERNSHIP — MEA Internship
@@ -673,7 +690,7 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     isDemo: false,
     fundingType: 'Funded / Stipend',
     readinessTags: ['Prepare examples of teamwork and leadership'],
-    interestTags: ['Civic Tech', 'Public Policy'],
+    interestTags: ['Education', 'Social Impact', 'Public Policy'],
   },
 
   // 12. FELLOWSHIP — LAMP Fellowship
@@ -775,7 +792,7 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     isDemo: false,
     fundingType: 'Funded / Stipend',
     readinessTags: ['Highlight volunteering, NSS/NCC, or community work on CV'],
-    interestTags: ['Public Policy', 'Civic Tech'],
+    interestTags: ['Social Impact', 'Public Policy', 'Education'],
   },
 
   // 14. LEARNING PROGRAM — Google Summer of Code
@@ -916,6 +933,14 @@ export const OPPORTUNITIES_CATALOGUE: Opportunity[] = [
     fundingType: 'Not specified',
     readinessTags: ['View the active 2027 SRFP cycle instead'],
     interestTags: ['Research'],
+    cycleOpenDate: null,
+    cycleLabel: '2026 Cycle (Closed)',
+    isRecurring: true,
+    recurrencePattern: 'annual',
+    recurrenceConfig: {},
+    deadlineConfidence: 'cycle_closed_awaiting_next',
+    verificationNotes:
+      'Historical 2026 cycle closed on 30 Nov 2025. Retained separately from 2027 cycle.',
   },
 
   // 17. DEMO RECORD (Fictional sample kept visibly separated as Demo data)

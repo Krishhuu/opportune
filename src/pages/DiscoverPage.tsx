@@ -9,8 +9,11 @@ import {
 } from '../components/forms/OpportunityFilters';
 import { OpportunityCard } from '../components/cards/OpportunityCard';
 import { EmptyState } from '../components/feedback/EmptyState';
+import { LoadingState } from '../components/feedback/LoadingState';
+import { useAuth } from '../app/AuthContext';
 import { useOpportune } from '../app/OpportuneContext';
 import { evaluateOpportunityForProfile } from '../lib/matching/matchingEngine';
+import { matchesDiscoverStatusFilter } from '../lib/matching/discoverFilters';
 import type { OpportunityCategory } from '../types/opportunity';
 
 const DEFAULT_FILTERS: FilterState = {
@@ -33,7 +36,9 @@ function parseCategoryParam(raw: string | null): OpportunityCategory | 'All' {
 
 export function DiscoverPage() {
   const [searchParams] = useSearchParams();
-  const { opportunities, profile, savedIds, toggleSaveOpportunity } = useOpportune();
+  const { loading: authLoading } = useAuth();
+  const { opportunities, profile, savedIds, toggleSaveOpportunity, isHydrated } =
+    useOpportune();
   const [filters, setFilters] = useState<FilterState>(() => ({
     ...DEFAULT_FILTERS,
     query: searchParams.get('q') ?? '',
@@ -72,10 +77,7 @@ export function DiscoverPage() {
     const locQ = filters.locationQuery.trim().toLowerCase();
 
     const matched = evaluatedList.filter(({ opportunity: opp, evaluation }) => {
-      if (filters.status === 'active' && evaluation.isExpired) {
-        return false;
-      }
-      if (filters.status === 'expired' && !evaluation.isExpired) {
+      if (!matchesDiscoverStatusFilter(evaluation, filters.status)) {
         return false;
       }
       if (filters.category !== 'All' && opp.category !== filters.category) {
@@ -122,8 +124,8 @@ export function DiscoverPage() {
         return a.opportunity.title.localeCompare(b.opportunity.title);
       }
       if (filters.sortBy === 'deadline_asc') {
-        const da = a.opportunity.deadline;
-        const db = b.opportunity.deadline;
+        const da = a.evaluation.lifecycle.activeWindowEnd ?? a.opportunity.deadline;
+        const db = b.evaluation.lifecycle.activeWindowEnd ?? b.opportunity.deadline;
         if (!da && !db) return 0;
         if (!da) return 1;
         if (!db) return -1;
@@ -142,6 +144,17 @@ export function DiscoverPage() {
       return a.opportunity.title.localeCompare(b.opportunity.title);
     });
   }, [evaluatedList, filters]);
+
+  if (authLoading || !isHydrated) {
+    return (
+      <AppShell
+        title="Discover Opportunities"
+        breadcrumbs={[{ label: 'Overview', to: '/dashboard' }, { label: 'Discover' }]}
+      >
+        <LoadingState label="Loading opportunities..." />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell

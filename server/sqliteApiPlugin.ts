@@ -5,15 +5,21 @@ import path from 'node:path';
 import type { Plugin, ViteDevServer, PreviewServer } from 'vite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { OPPORTUNITIES_CATALOGUE } from '../src/data/opportunities.ts';
+import { getTodayIstIso } from '../src/lib/lifecycle/opportunityLifecycle.ts';
 import {
+  VALID_DEADLINE_CONFIDENCES,
+  VALID_RECURRENCE_PATTERNS,
   inspectOpportunityCompleteness,
   sanitizeAndValidateOpportunity,
 } from '../src/lib/validation/opportunityValidation.ts';
 import type {
   AdminAuditAction,
   AdminAuditLogEntry,
+  DeadlineConfidence,
   EligibilityCriterion,
   Opportunity,
+  RecurrenceConfig,
+  RecurrencePattern,
 } from '../src/types/opportunity.ts';
 import type { EducationStage } from '../src/types/student.ts';
 
@@ -170,6 +176,50 @@ function mapRowToOpportunity(row: Record<string, unknown>): Opportunity {
     interestTags: safeParseJson<string[]>(String(row.interest_tags_json), []),
     isArchived: Boolean(row.is_archived),
     archivedAt: row.archived_at ? String(row.archived_at) : null,
+    cycleOpenDate: row.cycle_open_date ? String(row.cycle_open_date) : null,
+    cycleLabel: typeof row.cycle_label === 'string' ? row.cycle_label : '',
+    isRecurring: Boolean(row.is_recurring),
+    recurrencePattern: VALID_RECURRENCE_PATTERNS.includes(
+      String(row.recurrence_pattern ?? '') as RecurrencePattern
+    )
+      ? (String(row.recurrence_pattern) as RecurrencePattern)
+      : 'none',
+    recurrenceConfig: (() => {
+      const parsed = safeParseJson<Record<string, unknown> | null>(
+        typeof row.recurrence_config_json === 'string'
+          ? row.recurrence_config_json
+          : null,
+        null
+      );
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return {};
+      }
+      const cfg: RecurrenceConfig = {};
+      if (
+        typeof parsed.openDay === 'number' &&
+        Number.isInteger(parsed.openDay) &&
+        parsed.openDay >= 1 &&
+        parsed.openDay <= 31
+      ) {
+        cfg.openDay = parsed.openDay;
+      }
+      if (
+        typeof parsed.closeDay === 'number' &&
+        Number.isInteger(parsed.closeDay) &&
+        parsed.closeDay >= 1 &&
+        parsed.closeDay <= 31
+      ) {
+        cfg.closeDay = parsed.closeDay;
+      }
+      return cfg;
+    })(),
+    deadlineConfidence: VALID_DEADLINE_CONFIDENCES.includes(
+      String(row.deadline_confidence ?? '') as DeadlineConfidence
+    )
+      ? (String(row.deadline_confidence) as DeadlineConfidence)
+      : 'unknown',
+    verificationNotes:
+      typeof row.verification_notes === 'string' ? row.verification_notes : '',
     createdAt: row.created_at ? String(row.created_at) : undefined,
     updatedAt: row.updated_at ? String(row.updated_at) : undefined,
   };
@@ -185,8 +235,11 @@ function upsertOpportunityRow(db: DatabaseSync, opp: Opportunity) {
       location, mode, official_url, source_name, source_url,
       verification_status, last_checked_at, is_demo, funding_type,
       recommended_for_demo, readiness_tags_json, interest_tags_json,
-      is_archived, archived_at, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      is_archived, archived_at,
+      cycle_open_date, cycle_label, is_recurring, recurrence_pattern,
+      recurrence_config_json, deadline_confidence, verification_notes,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       title = excluded.title,
       organization = excluded.organization,
@@ -214,6 +267,13 @@ function upsertOpportunityRow(db: DatabaseSync, opp: Opportunity) {
       interest_tags_json = excluded.interest_tags_json,
       is_archived = excluded.is_archived,
       archived_at = excluded.archived_at,
+      cycle_open_date = excluded.cycle_open_date,
+      cycle_label = excluded.cycle_label,
+      is_recurring = excluded.is_recurring,
+      recurrence_pattern = excluded.recurrence_pattern,
+      recurrence_config_json = excluded.recurrence_config_json,
+      deadline_confidence = excluded.deadline_confidence,
+      verification_notes = excluded.verification_notes,
       updated_at = excluded.updated_at
   `).run(
     opp.id,
@@ -243,6 +303,13 @@ function upsertOpportunityRow(db: DatabaseSync, opp: Opportunity) {
     JSON.stringify(opp.interestTags),
     opp.isArchived ? 1 : 0,
     opp.archivedAt ?? null,
+    opp.cycleOpenDate ?? null,
+    opp.cycleLabel ?? '',
+    opp.isRecurring ? 1 : 0,
+    opp.recurrencePattern ?? 'none',
+    JSON.stringify(opp.recurrenceConfig ?? {}),
+    opp.deadlineConfidence ?? 'unknown',
+    opp.verificationNotes ?? '',
     opp.createdAt || now,
     opp.updatedAt || now
   );
@@ -289,6 +356,13 @@ function ensureOpportunityColumns(db: DatabaseSync) {
     ['interest_tags_json', "TEXT NOT NULL DEFAULT '[]'"],
     ['is_archived', 'INTEGER NOT NULL DEFAULT 0'],
     ['archived_at', 'TEXT'],
+    ['cycle_open_date', 'TEXT'],
+    ['cycle_label', "TEXT NOT NULL DEFAULT ''"],
+    ['is_recurring', 'INTEGER NOT NULL DEFAULT 0'],
+    ['recurrence_pattern', "TEXT NOT NULL DEFAULT 'none'"],
+    ['recurrence_config_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['deadline_confidence', "TEXT NOT NULL DEFAULT 'unknown'"],
+    ['verification_notes', "TEXT NOT NULL DEFAULT ''"],
     ['created_at', "TEXT NOT NULL DEFAULT ''"],
     ['updated_at', "TEXT NOT NULL DEFAULT ''"],
   ];
@@ -355,7 +429,7 @@ function listOpportunitiesFromDb(
 }
 
 function buildAdminDashboardStats(opps: Opportunity[]) {
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIstIso();
   const nonArchived = opps.filter((o) => !o.isArchived);
   let incompleteCount = 0;
   let linkFlaggedCount = 0;
@@ -1091,9 +1165,6 @@ export function opportuneSqliteApiPlugin(): Plugin {
   return {
     name: 'opportune-sqlite-api',
     configureServer(server) {
-      attachMiddleware(server, server.config.root);
-    },
-    configurePreviewServer(server) {
       attachMiddleware(server, server.config.root);
     },
   };

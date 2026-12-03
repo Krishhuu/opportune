@@ -8,6 +8,7 @@ import {
   Sparkles,
   KanbanSquare,
   UserCircle,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   FlaskConical,
@@ -28,6 +29,7 @@ export interface NavItemConfig {
     | 'assistant'
     | 'tracker'
     | 'profile'
+    | 'appearance'
     | 'admin';
 }
 
@@ -40,6 +42,7 @@ export const SIDEBAR_ITEMS: NavItemConfig[] = [
   { label: 'AI Assistant', to: '/assistant', icon: Sparkles, matchKey: 'assistant' },
   { label: 'Application Tracker', to: '/tracker', icon: KanbanSquare, matchKey: 'tracker' },
   { label: 'My Profile', to: '/profile', icon: UserCircle, matchKey: 'profile' },
+  { label: 'Appearance', to: '/appearance', icon: Palette, matchKey: 'appearance' },
   { label: 'Admin Console', to: '/admin', icon: ShieldCheck, matchKey: 'admin' },
 ];
 
@@ -68,6 +71,8 @@ export function isNavItemActive(
       return pathname === '/assistant';
     case 'profile':
       return pathname === '/profile';
+    case 'appearance':
+      return pathname === '/appearance';
     case 'admin':
       return pathname === '/admin';
     default:

@@ -2,23 +2,54 @@ import { useEffect, useState } from 'react';
 import type { PersonalLearningData, SkillLevel } from '../types/personalLearning';
 import {
   EMPTY_PERSONAL_LEARNING_DATA,
-  loadPersonalLearningData,
   normalizeSkillKey,
-  savePersonalLearningData,
 } from '../lib/storage/personalLearning';
+import {
+  loadPersonalLearningForMode,
+  persistPersonalLearningForMode,
+} from '../lib/storage/workspaceIsolation';
+import { useAuth } from './AuthContext';
+import { useOpportune } from './OpportuneContext';
 
 function createId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 export function usePersonalLearning() {
-  const [data, setData] = useState<PersonalLearningData>(() =>
-    typeof window === 'undefined' ? EMPTY_PERSONAL_LEARNING_DATA : loadPersonalLearningData()
-  );
+  const { authMode, loading: authLoading, user } = useAuth();
+  const {
+    authenticatedPersonalLearning,
+    addAuthenticatedLearningGoal,
+    deleteAuthenticatedLearningGoal,
+    addAuthenticatedLearningTask,
+    toggleAuthenticatedLearningTask,
+    deleteAuthenticatedLearningTask,
+  } = useOpportune();
+  const modeKey = authLoading ? 'loading' : `${authMode}:${user?.id ?? ''}`;
+
+  const [demoData, setDemoData] = useState<PersonalLearningData>(EMPTY_PERSONAL_LEARNING_DATA);
+  const [hydratedKey, setHydratedKey] = useState<string>('loading');
 
   useEffect(() => {
-    savePersonalLearningData(data);
-  }, [data]);
+    if (authLoading) {
+      setDemoData(EMPTY_PERSONAL_LEARNING_DATA);
+      setHydratedKey('loading');
+      return;
+    }
+
+    const loaded = loadPersonalLearningForMode(authMode);
+    setDemoData(loaded);
+    setHydratedKey(modeKey);
+  }, [authLoading, authMode, modeKey]);
+
+  useEffect(() => {
+    if (authLoading || hydratedKey !== modeKey) return;
+    persistPersonalLearningForMode(authMode, demoData);
+  }, [authLoading, authMode, demoData, hydratedKey, modeKey]);
+
+  const data =
+    authMode === 'authenticated' ? authenticatedPersonalLearning : demoData;
+  const setData = setDemoData;
 
   const setSkillLevel = (skillName: string, level: SkillLevel) => {
     const key = normalizeSkillKey(skillName);
@@ -53,6 +84,10 @@ export function usePersonalLearning() {
   const addGoal = (title: string) => {
     const cleaned = title.trim().slice(0, 120);
     if (!cleaned) return;
+    if (authMode === 'authenticated') {
+      void addAuthenticatedLearningGoal(cleaned);
+      return;
+    }
     setData((current) => ({
       ...current,
       goals: [...current.goals, { id: createId('goal'), title: cleaned, tasks: [] }],
@@ -60,6 +95,10 @@ export function usePersonalLearning() {
   };
 
   const deleteGoal = (goalId: string) => {
+    if (authMode === 'authenticated') {
+      void deleteAuthenticatedLearningGoal(goalId);
+      return;
+    }
     setData((current) => ({
       ...current,
       goals: current.goals.filter((goal) => goal.id !== goalId),
@@ -69,36 +108,65 @@ export function usePersonalLearning() {
   const addTask = (goalId: string, title: string) => {
     const cleaned = title.trim().slice(0, 160);
     if (!cleaned) return;
+    if (authMode === 'authenticated') {
+      void addAuthenticatedLearningTask(goalId, cleaned);
+      return;
+    }
     setData((current) => ({
       ...current,
-      goals: current.goals.map((goal) => goal.id === goalId
-        ? { ...goal, tasks: [...goal.tasks, { id: createId('task'), title: cleaned, completed: false }] }
-        : goal),
+      goals: current.goals.map((goal) =>
+        goal.id === goalId
+          ? {
+              ...goal,
+              tasks: [
+                ...goal.tasks,
+                { id: createId('task'), title: cleaned, completed: false },
+              ],
+            }
+          : goal,
+      ),
     }));
   };
 
   const toggleTask = (goalId: string, taskId: string) => {
+    if (authMode === 'authenticated') {
+      void toggleAuthenticatedLearningTask(goalId, taskId);
+      return;
+    }
     setData((current) => ({
       ...current,
-      goals: current.goals.map((goal) => goal.id === goalId
-        ? { ...goal, tasks: goal.tasks.map((task) => task.id === taskId ? { ...task, completed: !task.completed } : task) }
-        : goal),
+      goals: current.goals.map((goal) =>
+        goal.id === goalId
+          ? {
+              ...goal,
+              tasks: goal.tasks.map((task) =>
+                task.id === taskId ? { ...task, completed: !task.completed } : task,
+              ),
+            }
+          : goal,
+      ),
     }));
   };
 
   const deleteTask = (goalId: string, taskId: string) => {
+    if (authMode === 'authenticated') {
+      void deleteAuthenticatedLearningTask(goalId, taskId);
+      return;
+    }
     setData((current) => ({
       ...current,
-      goals: current.goals.map((goal) => goal.id === goalId
-        ? { ...goal, tasks: goal.tasks.filter((task) => task.id !== taskId) }
-        : goal),
+      goals: current.goals.map((goal) =>
+        goal.id === goalId
+          ? { ...goal, tasks: goal.tasks.filter((task) => task.id !== taskId) }
+          : goal,
+      ),
     }));
   };
 
   const totalTasks = data.goals.reduce((sum, goal) => sum + goal.tasks.length, 0);
   const completedTasks = data.goals.reduce(
     (sum, goal) => sum + goal.tasks.filter((task) => task.completed).length,
-    0
+    0,
   );
 
   return {

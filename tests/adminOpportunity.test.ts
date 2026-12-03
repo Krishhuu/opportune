@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   sanitizeAndValidateOpportunity,
@@ -473,5 +474,258 @@ describe('Module 8 — Backend Admin Authorization & CRUD API', () => {
       headers: { cookie: cookieHeader },
     });
     assert.equal(delRes.status, 200);
+  });
+
+  it('validates all 7 lifecycle fields, IST completeness, and verification guards', () => {
+    const validBase = {
+      title: 'Monthly Policy Fellowship',
+      organization: 'Policy Institute',
+      category: 'Fellowship',
+      summary: 'Monthly fellowship with verified lifecycle configuration.',
+      educationStages: ['Undergraduate'],
+      mode: 'Remote',
+      sourceName: 'Policy Institute',
+      sourceUrl: 'https://policy.example.gov.in/notice',
+      officialUrl: 'https://policy.example.gov.in/apply',
+      verificationStatus: 'curated_pending',
+      eligibilityCriteria: [
+        {
+          id: 'c1',
+          label: 'UG student',
+          field: 'educationStage',
+          operator: 'in',
+          expectedValue: 'Undergraduate',
+          sourceReference: 'Official portal',
+          required: true,
+        },
+      ],
+    };
+
+    const badCycleOrder = sanitizeAndValidateOpportunity({
+      ...validBase,
+      cycleOpenDate: '2027-03-10',
+      deadline: '2027-03-01',
+    });
+    assert.equal(badCycleOrder.valid, false);
+    assert.ok(badCycleOrder.errors.cycleOpenDate);
+
+    const badMonthly = sanitizeAndValidateOpportunity({
+      ...validBase,
+      isRecurring: false,
+      recurrencePattern: 'monthly_window',
+      recurrenceConfig: { openDay: 20, closeDay: 10 },
+    });
+    assert.equal(badMonthly.valid, false);
+    assert.ok(badMonthly.errors.isRecurring);
+    assert.ok(badMonthly.errors.recurrenceConfig);
+
+    const fixedWithoutDeadline = sanitizeAndValidateOpportunity({
+      ...validBase,
+      deadline: null,
+      deadlineConfidence: 'verified_fixed_date',
+    });
+    assert.equal(fixedWithoutDeadline.valid, false);
+    assert.ok(fixedWithoutDeadline.errors.deadlineConfidence);
+
+    const nonMonthlyCleaned = sanitizeAndValidateOpportunity({
+      ...validBase,
+      isRecurring: false,
+      recurrencePattern: 'rolling',
+      recurrenceConfig: { openDay: 1, closeDay: 10 },
+      deadlineConfidence: 'rolling',
+      cycleLabel: '  Rolling 2027  ',
+      verificationNotes: '  Checked rolling portal  ',
+    });
+    assert.equal(nonMonthlyCleaned.valid, true);
+    assert.deepEqual(nonMonthlyCleaned.sanitized.recurrenceConfig, {});
+    assert.equal(nonMonthlyCleaned.sanitized.cycleLabel, 'Rolling 2027');
+    assert.equal(
+      nonMonthlyCleaned.sanitized.verificationNotes,
+      'Checked rolling portal',
+    );
+
+    // Lifecycle-aware completeness & IST boundary
+    const rollingReport = inspectOpportunityCompleteness(
+      nonMonthlyCleaned.sanitized,
+      '2026-12-03',
+    );
+    assert.equal(rollingReport.missingFields.includes('Confirmed deadline'), false);
+    assert.equal(rollingReport.isExpiredByDate, false);
+
+    const monthlyReport = inspectOpportunityCompleteness(
+      {
+        ...nonMonthlyCleaned.sanitized,
+        deadline: '2026-12-10',
+        isRecurring: true,
+        recurrencePattern: 'monthly_window',
+        recurrenceConfig: { openDay: 1, closeDay: 10 },
+        deadlineConfidence: 'recurring_window',
+      },
+      new Date('2026-12-10T18:30:01Z'), // 2026-12-11 IST
+    );
+    assert.equal(monthlyReport.isExpiredByDate, false);
+
+    const annualClosedReport = inspectOpportunityCompleteness(
+      {
+        ...nonMonthlyCleaned.sanitized,
+        deadline: '2026-11-30',
+        isRecurring: true,
+        recurrencePattern: 'annual',
+        deadlineConfidence: 'cycle_closed_awaiting_next',
+      },
+      '2026-12-03',
+    );
+    assert.equal(annualClosedReport.isExpiredByDate, false);
+  });
+
+  it('upgrades legacy SQLite DB without data loss and round-trips all 7 lifecycle fields', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'opportune-sqlite-lifecycle-'));
+    const dbPath = path.join(tmpDir, 'opportune.local.db');
+    const legacyDb = new DatabaseSync(dbPath);
+    legacyDb.exec(`
+      CREATE TABLE opportunities (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        organization TEXT NOT NULL,
+        category TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        description TEXT NOT NULL,
+        education_stages_json TEXT NOT NULL,
+        eligibility_criteria_json TEXT NOT NULL DEFAULT '[]',
+        required_skills_json TEXT NOT NULL,
+        experience_recommended INTEGER NOT NULL DEFAULT 0,
+        benefits_json TEXT NOT NULL,
+        deadline TEXT,
+        deadline_note TEXT NOT NULL DEFAULT '',
+        location TEXT,
+        mode TEXT,
+        official_url TEXT,
+        source_name TEXT NOT NULL,
+        source_url TEXT,
+        verification_status TEXT NOT NULL,
+        last_checked_at TEXT,
+        is_demo INTEGER NOT NULL DEFAULT 0,
+        funding_type TEXT NOT NULL DEFAULT 'Not specified',
+        recommended_for_demo INTEGER NOT NULL DEFAULT 0,
+        readiness_tags_json TEXT NOT NULL DEFAULT '[]',
+        interest_tags_json TEXT NOT NULL DEFAULT '[]',
+        is_archived INTEGER NOT NULL DEFAULT 0,
+        archived_at TEXT,
+        created_at TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL DEFAULT ''
+      );
+      INSERT INTO opportunities (
+        id, title, organization, category, summary, description,
+        education_stages_json, required_skills_json, benefits_json,
+        source_name, verification_status
+      ) VALUES (
+        'legacy-pre-lifecycle', 'Legacy Opportunity', 'Legacy Org', 'Scholarship',
+        'Legacy summary text.', 'Legacy description text.',
+        '["Undergraduate"]', '[]', '[]',
+        'Legacy Org', 'curated_pending'
+      );
+    `);
+    legacyDb.close();
+
+    const api = createOpportuneApiHandler(tmpDir, process.cwd());
+    try {
+      const loginRes = await invokeHandler(api.handler, {
+        method: 'POST',
+        url: '/api/admin/session',
+        body: {
+          passcode: 'test-server-admin-secret-2026',
+          actorLabel: 'lifecycle-tester',
+        },
+      });
+      assert.equal(loginRes.status, 200);
+      const rawCookie = loginRes.headers['set-cookie'];
+      const cookieHeader = (Array.isArray(rawCookie) ? rawCookie[0] : String(rawCookie || '')).split(';')[0];
+
+      // Existing legacy row survived with safe defaults
+      const beforeList = await invokeHandler(api.handler, {
+        method: 'GET',
+        url: '/api/opportunities',
+      });
+      const legacyRow = (beforeList.json.opportunities as Array<Record<string, unknown>>).find(
+        (o) => o.id === 'legacy-pre-lifecycle',
+      );
+      assert.ok(legacyRow);
+      assert.equal(legacyRow.recurrencePattern, 'none');
+      assert.equal(legacyRow.deadlineConfidence, 'unknown');
+      assert.deepEqual(legacyRow.recurrenceConfig, {});
+
+      // POST with all 7 lifecycle fields
+      const postRes = await invokeHandler(api.handler, {
+        method: 'POST',
+        url: '/api/admin/opportunities',
+        headers: { cookie: cookieHeader },
+        body: {
+          title: 'Monthly Lifecycle Roundtrip',
+          organization: 'Cycle Org',
+          category: 'Internship',
+          summary: 'Testing full SQLite lifecycle roundtrip persistence.',
+          educationStages: ['Undergraduate'],
+          mode: 'Remote',
+          deadline: '2026-12-10',
+          cycleOpenDate: '2026-12-01',
+          cycleLabel: 'Monthly Window (1st–10th)',
+          isRecurring: true,
+          recurrencePattern: 'monthly_window',
+          recurrenceConfig: { openDay: 1, closeDay: 10 },
+          deadlineConfidence: 'recurring_window',
+          verificationNotes: 'Initial lifecycle note',
+          verificationStatus: 'curated_pending',
+          eligibilityCriteria: [
+            {
+              id: 'c1',
+              label: 'UG',
+              field: 'educationStage',
+              operator: 'in',
+              expectedValue: 'Undergraduate',
+              sourceReference: 'Cycle Org',
+              required: true,
+            },
+          ],
+        },
+      });
+      assert.equal(postRes.status, 201);
+      const created = postRes.json.opportunity as Record<string, unknown>;
+      assert.equal(created.cycleOpenDate, '2026-12-01');
+      assert.equal(created.cycleLabel, 'Monthly Window (1st–10th)');
+      assert.equal(created.isRecurring, true);
+      assert.equal(created.recurrencePattern, 'monthly_window');
+      assert.deepEqual(created.recurrenceConfig, { openDay: 1, closeDay: 10 });
+      assert.equal(created.deadlineConfidence, 'recurring_window');
+      assert.equal(created.verificationNotes, 'Initial lifecycle note');
+
+      // PUT updates lifecycle fields
+      const putRes = await invokeHandler(api.handler, {
+        method: 'PUT',
+        url: `/api/admin/opportunities/${String(created.id)}`,
+        headers: { cookie: cookieHeader },
+        body: {
+          cycleLabel: 'Updated Monthly Window',
+          verificationNotes: 'Updated note after check',
+        },
+      });
+      assert.equal(putRes.status, 200);
+
+      // GET verifies persistence
+      const getRes = await invokeHandler(api.handler, {
+        method: 'GET',
+        url: '/api/admin/catalogue',
+        headers: { cookie: cookieHeader },
+      });
+      const fetched = (getRes.json.opportunities as Array<Record<string, unknown>>).find(
+        (o) => o.id === created.id,
+      );
+      assert.ok(fetched);
+      assert.equal(fetched.cycleLabel, 'Updated Monthly Window');
+      assert.equal(fetched.verificationNotes, 'Updated note after check');
+      assert.deepEqual(fetched.recurrenceConfig, { openDay: 1, closeDay: 10 });
+    } finally {
+      api.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

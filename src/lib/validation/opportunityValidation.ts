@@ -1,10 +1,17 @@
 import type {
+  DeadlineConfidence,
   EligibilityCriterion,
   Opportunity,
   OpportunityCategory,
+  RecurrenceConfig,
+  RecurrencePattern,
   VerificationStatus,
 } from '../../types/opportunity.ts';
 import type { EducationStage } from '../../types/student.ts';
+import {
+  computeOpportunityLifecycle,
+  getTodayIstIso,
+} from '../lifecycle/opportunityLifecycle.ts';
 import { getSafeHostname, isSafeExternalUrl } from '../security/url.ts';
 
 export const VALID_OPPORTUNITY_CATEGORIES: OpportunityCategory[] = [
@@ -20,6 +27,8 @@ export const VALID_OPPORTUNITY_CATEGORIES: OpportunityCategory[] = [
 
 export const VALID_VERIFICATION_STATUSES: VerificationStatus[] = [
   'official_source_checked',
+  'official_source_unverified',
+  'secondary_source_only',
   'curated_pending',
   'expired',
   'demo_data',
@@ -42,6 +51,22 @@ export const VALID_OPPORTUNITY_MODES: Array<'Remote' | 'In-person' | 'Hybrid'> =
 export const VALID_FUNDING_TYPES: Array<
   'Funded / Stipend' | 'Free / Unpaid' | 'Not specified'
 > = ['Funded / Stipend', 'Free / Unpaid', 'Not specified'];
+
+export const VALID_RECURRENCE_PATTERNS: RecurrencePattern[] = [
+  'none',
+  'monthly_window',
+  'quarterly',
+  'annual',
+  'rolling',
+];
+
+export const VALID_DEADLINE_CONFIDENCES: DeadlineConfidence[] = [
+  'verified_fixed_date',
+  'recurring_window',
+  'rolling',
+  'cycle_closed_awaiting_next',
+  'unknown',
+];
 
 export interface OpportunityValidationResult {
   valid: boolean;
@@ -168,6 +193,90 @@ export function sanitizeAndValidateOpportunity(
   }
 
   const deadlineNote = clampText(raw.deadlineNote, 180) || undefined;
+
+  const rawCycleOpenDate = clampText(raw.cycleOpenDate, 20);
+  let cycleOpenDate: string | null = null;
+  if (rawCycleOpenDate) {
+    if (!isValidIsoDate(rawCycleOpenDate)) {
+      errors.cycleOpenDate =
+        'Cycle opening date must use valid YYYY-MM-DD calendar format.';
+    } else {
+      cycleOpenDate = rawCycleOpenDate;
+    }
+  }
+  if (cycleOpenDate && deadline && cycleOpenDate > deadline) {
+    errors.cycleOpenDate =
+      'Cycle opening date cannot be later than the deadline.';
+  }
+
+  const cycleLabel = clampText(raw.cycleLabel, 120);
+
+  const rawPattern = clampText(raw.recurrencePattern, 30);
+  let recurrencePattern: RecurrencePattern = 'none';
+  if (rawPattern) {
+    if (VALID_RECURRENCE_PATTERNS.includes(rawPattern as RecurrencePattern)) {
+      recurrencePattern = rawPattern as RecurrencePattern;
+    } else {
+      errors.recurrencePattern = 'Select a valid recurrence pattern.';
+    }
+  }
+
+  const isRecurring = Boolean(raw.isRecurring);
+  if (
+    (recurrencePattern === 'monthly_window' ||
+      recurrencePattern === 'quarterly' ||
+      recurrencePattern === 'annual') &&
+    !isRecurring
+  ) {
+    errors.isRecurring =
+      'Recurring must be enabled for monthly, quarterly, or annual patterns.';
+  }
+
+  let recurrenceConfig: RecurrenceConfig = {};
+  if (recurrencePattern === 'monthly_window') {
+    const rawCfg =
+      raw.recurrenceConfig &&
+      typeof raw.recurrenceConfig === 'object' &&
+      !Array.isArray(raw.recurrenceConfig)
+        ? (raw.recurrenceConfig as Record<string, unknown>)
+        : null;
+    const openDay = rawCfg?.openDay;
+    const closeDay = rawCfg?.closeDay;
+    const validDays =
+      typeof openDay === 'number' &&
+      typeof closeDay === 'number' &&
+      Number.isInteger(openDay) &&
+      Number.isInteger(closeDay) &&
+      openDay >= 1 &&
+      openDay <= 31 &&
+      closeDay >= 1 &&
+      closeDay <= 31 &&
+      openDay <= closeDay;
+    if (!validDays) {
+      errors.recurrenceConfig =
+        'Monthly window requires integer openDay and closeDay between 1 and 31 with openDay <= closeDay.';
+    } else {
+      recurrenceConfig = { openDay, closeDay };
+    }
+  }
+
+  const rawConfidence = clampText(raw.deadlineConfidence, 40);
+  let deadlineConfidence: DeadlineConfidence = 'unknown';
+  if (rawConfidence) {
+    if (
+      VALID_DEADLINE_CONFIDENCES.includes(rawConfidence as DeadlineConfidence)
+    ) {
+      deadlineConfidence = rawConfidence as DeadlineConfidence;
+    } else {
+      errors.deadlineConfidence = 'Select a valid deadline confidence.';
+    }
+  }
+  if (deadlineConfidence === 'verified_fixed_date' && !deadline) {
+    errors.deadlineConfidence =
+      'Verified fixed date confidence requires a valid deadline.';
+  }
+
+  const verificationNotes = clampText(raw.verificationNotes, 500);
 
   const rawOfficialUrl = clampText(raw.officialUrl, 300);
   let officialUrl: string | null = null;
@@ -333,6 +442,13 @@ export function sanitizeAndValidateOpportunity(
     interestTags,
     isArchived: Boolean(raw.isArchived),
     archivedAt: typeof raw.archivedAt === 'string' ? raw.archivedAt : null,
+    cycleOpenDate,
+    cycleLabel,
+    isRecurring,
+    recurrencePattern,
+    recurrenceConfig,
+    deadlineConfidence,
+    verificationNotes,
     createdAt: typeof raw.createdAt === 'string' && raw.createdAt ? raw.createdAt : nowIso,
     updatedAt: nowIso,
   };
@@ -346,8 +462,10 @@ export function sanitizeAndValidateOpportunity(
 
 export function inspectOpportunityCompleteness(
   opp: Opportunity,
-  todayIso = new Date().toISOString().slice(0, 10)
+  referenceDate: Date | string = getTodayIstIso()
 ): OpportunityCompletenessReport {
+  const referenceIst = getTodayIstIso(referenceDate);
+  const lifecycle = computeOpportunityLifecycle(opp, referenceIst);
   const missingFields: string[] = [];
   const linkFlags: string[] = [];
 
@@ -380,7 +498,12 @@ export function inspectOpportunityCompleteness(
     }
   }
 
-  if (!opp.deadline) {
+  const isRolling =
+    opp.recurrencePattern === 'rolling' ||
+    opp.deadlineConfidence === 'rolling' ||
+    lifecycle.cycleStatus === 'rolling';
+
+  if (!opp.deadline && !isRolling) {
     missingFields.push('Confirmed deadline');
   }
   if (!opp.location && opp.mode !== 'Remote') {
@@ -396,7 +519,12 @@ export function inspectOpportunityCompleteness(
     missingFields.push('Verification check date');
   }
 
-  const isExpiredByDate = Boolean(opp.deadline && opp.deadline < todayIso);
+  const isExpiredByDate =
+    !isRolling &&
+    opp.recurrencePattern !== 'monthly_window' &&
+    !(opp.isRecurring && lifecycle.cycleStatus === 'cycle_closed') &&
+    lifecycle.cycleStatus !== 'unknown' &&
+    Boolean(opp.deadline && opp.deadline < referenceIst);
   if (isExpiredByDate && opp.verificationStatus !== 'expired') {
     linkFlags.push('Deadline passed — update status to Expired');
   }

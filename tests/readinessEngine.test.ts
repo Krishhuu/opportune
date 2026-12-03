@@ -41,4 +41,21 @@ describe('Smart readiness engine', () => {
     assert.equal(buildOpportunityReadinessPathway(opportunity, []), null);
     assert.equal(first.id, buildOpportunityReadinessPathway(opportunity, ['Python'])?.id);
   });
+
+  it('matches normalized skill aliases (JS, DSA, ML) while preserving custom skills and distinguishing Java vs JavaScript', () => {
+    const result = assessSkillReadiness(
+      { skills: ['JavaScript', 'Data Structures & Algorithms', 'Bioinformatics'] },
+      { skills: ['JS', 'DSA'] },
+    );
+    assert.deepEqual(result.matchedSkills, ['JavaScript', 'Data Structures & Algorithms']);
+    assert.deepEqual(result.missingSkills, ['Bioinformatics']);
+    assert.equal(result.coveragePercentage, 67);
+
+    const javaCheck = assessSkillReadiness(
+      { skills: ['JavaScript'] },
+      { skills: ['Java'] },
+    );
+    assert.deepEqual(javaCheck.matchedSkills, []);
+    assert.deepEqual(javaCheck.missingSkills, ['JavaScript']);
+  });
 });

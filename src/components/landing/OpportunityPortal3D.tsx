@@ -16,12 +16,12 @@ import {
   Sparkles,
   FlaskConical,
 } from 'lucide-react';
-import { useTheme, type OpportuneTheme } from '../../app/ThemeContext';
+import { useTheme, type ResolvedOpportuneTheme } from '../../app/ThemeContext';
 
 const PortalCanvas3D = lazy(() => import('./PortalCanvas3D'));
 
 const THEME_PORTAL_PALETTE: Record<
-  OpportuneTheme,
+  ResolvedOpportuneTheme,
   {
     primary: string;
     secondary: string;
@@ -51,13 +51,27 @@ const THEME_PORTAL_PALETTE: Record<
     rimBorder: 'rgba(228, 172, 80, 0.5)',
     nodeBg: 'rgba(38, 32, 27, 0.88)',
   },
+  aurora: {
+    primary: '#9B91C8',
+    secondary: '#72B7AE',
+    accent: '#91B6C9',
+    rimBorder: 'rgba(155, 145, 200, 0.38)',
+    nodeBg: 'rgba(24, 35, 45, 0.9)',
+  },
+  custom: {
+    primary: '#9B91C8',
+    secondary: '#72B7AE',
+    accent: '#91B6C9',
+    rimBorder: 'rgba(155, 145, 200, 0.38)',
+    nodeBg: 'rgba(24, 35, 45, 0.9)',
+  },
 };
 
 export function OpportunityPortal3D() {
   const stageRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion() ?? false;
-  const { theme } = useTheme();
-  const palette = THEME_PORTAL_PALETTE[theme];
+  const { resolvedTheme } = useTheme();
+  const palette = THEME_PORTAL_PALETTE[resolvedTheme];
 
   const [webglSupported, setWebglSupported] = useState(true);
   const [isSmOrLarger, setIsSmOrLarger] = useState(() =>
@@ -156,7 +170,7 @@ export function OpportunityPortal3D() {
           className="h-2 w-2 rounded-full"
           style={{ backgroundColor: palette.primary }}
         />
-        <span>Portal · {theme.toUpperCase()}</span>
+        <span>Portal · {resolvedTheme.toUpperCase()}</span>
       </div>
       <div
         aria-hidden="true"
@@ -175,7 +189,7 @@ export function OpportunityPortal3D() {
         {webglSupported && !shouldReduceMotion && isSmOrLarger ? (
           <Suspense fallback={null}>
             <PortalCanvas3D
-              theme={theme}
+              theme={resolvedTheme}
               mouseNorm={mouseNorm}
               onWebGLUnsupported={handleWebGLUnsupported}
             />

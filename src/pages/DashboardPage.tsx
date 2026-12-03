@@ -15,6 +15,8 @@ import {
 import { AppShell } from '../components/layout/AppShell';
 import { OpportunityCard } from '../components/cards/OpportunityCard';
 import { ApplicationStatusBadge } from '../components/badges/ApplicationStatusBadge';
+import { LoadingState } from '../components/feedback/LoadingState';
+import { useAuth } from '../app/AuthContext';
 import { useOpportune } from '../app/OpportuneContext';
 import { usePersonalLearning } from '../app/usePersonalLearning';
 import { normalizeSkillKey } from '../lib/storage/personalLearning';
@@ -31,6 +33,7 @@ const JOURNEY_PILLS = [
 ];
 
 export function DashboardPage() {
+  const { authMode, loading: authLoading, user, enterDemoMode } = useAuth();
   const {
     opportunities,
     profile,
@@ -38,6 +41,8 @@ export function DashboardPage() {
     toggleSaveOpportunity,
     applications,
     readinessPathways,
+    isHydrated,
+    showToast,
   } = useOpportune();
   const { data: learningData, totalTasks, completedTasks, completionPercent } = usePersonalLearning();
 
@@ -118,6 +123,70 @@ export function DashboardPage() {
     };
   }, [opportunities, profile]);
 
+  if (authLoading || !isHydrated) {
+    return (
+      <AppShell
+        title="Overview"
+        breadcrumbs={[{ label: 'Opportune', to: '/' }, { label: 'Overview' }]}
+      >
+        <LoadingState label="Restoring session and workspace..." />
+      </AppShell>
+    );
+  }
+
+  if (authMode === 'guest') {
+    return (
+      <AppShell
+        title="Overview"
+        breadcrumbs={[{ label: 'Opportune', to: '/' }, { label: 'Overview' }]}
+      >
+        <section className="rounded-2xl border border-op-primary/25 bg-gradient-to-br from-op-surface via-op-surface to-op-elevated p-6 sm:p-8">
+          <div className="max-w-2xl">
+            <span className="inline-flex items-center gap-2 rounded-full border border-op-primary/30 bg-op-primary/12 px-3 py-1 text-xs font-medium text-op-primary">
+              <UserCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Guest Visitor</span>
+            </span>
+            <h2 className="mt-3 text-2xl font-bold text-op-text sm:text-3xl">
+              Sign in or try Demo Mode
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-op-muted sm:text-base">
+              You are browsing as a guest. Sign in to your Opportune account to
+              build your personal student workspace, preview the pre-filled Demo
+              Mode, or browse the public opportunity catalogue right away.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link
+                to="/auth"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-op-primary px-5 text-sm font-semibold text-op-primary-fg transition-opacity hover:opacity-90"
+              >
+                <span>Sign In / Create Account</span>
+                <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  enterDemoMode();
+                  showToast('Entered Demo Mode with sample student workspace.');
+                }}
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-op-border bg-op-elevated px-5 text-sm font-medium text-op-text transition-colors hover:border-op-primary/45"
+              >
+                <Sparkles className="h-4 w-4 text-op-primary" aria-hidden="true" />
+                <span>Try Demo Mode</span>
+              </button>
+              <Link
+                to="/discover"
+                className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-op-border bg-op-surface px-5 text-sm font-medium text-op-muted transition-colors hover:text-op-text"
+              >
+                <Compass className="h-4 w-4" aria-hidden="true" />
+                <span>Browse Public Catalogue</span>
+              </Link>
+            </div>
+          </div>
+        </section>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell
       title="Overview"
@@ -128,15 +197,28 @@ export function DashboardPage() {
         <section className="relative overflow-hidden rounded-2xl border border-op-primary/25 bg-gradient-to-br from-op-surface via-op-surface to-op-elevated p-6 sm:p-7">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-op-primary/30 bg-op-primary/12 px-3 py-1 text-xs font-medium text-op-primary">
-                <UserCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>
-                  {profile.educationStage} ·{' '}
-                  {profile.specialization || profile.fieldOfStudy || 'General'}
-                </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-op-primary/30 bg-op-primary/12 px-3 py-1 text-xs font-medium text-op-primary">
+                  <UserCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {profile.educationStage} ·{' '}
+                    {profile.specialization || profile.fieldOfStudy || 'General'}
+                  </span>
+                </div>
+                {authMode === 'demo' ? (
+                  <span className="inline-flex items-center rounded-full border border-op-warning/35 bg-op-warning/10 px-2.5 py-1 text-[11px] font-semibold text-op-warning">
+                    Demo Mode
+                  </span>
+                ) : null}
               </div>
               <h2 className="mt-3 text-2xl font-bold text-op-text sm:text-3xl">
-                Welcome back{profile.displayName ? `, ${profile.displayName}` : ''}!
+                Welcome back
+                {profile.displayName
+                  ? `, ${profile.displayName}`
+                  : authMode === 'authenticated' && user?.email
+                    ? `, ${user.email}`
+                    : ''}
+                !
               </h2>
               <p className="mt-1.5 text-sm text-op-muted sm:text-base">
                 Recommendations and eligibility checks below are computed live

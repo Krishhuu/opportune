@@ -27,6 +27,18 @@ const STATUS_META: Record<
     className: 'bg-op-success/12 text-op-success border-op-success/30',
     Icon: BadgeCheck,
   },
+  official_source_unverified: {
+    label: 'Official source (unverified)',
+    shortLabel: 'Unverified source',
+    className: 'bg-op-secondary/12 text-op-secondary border-op-secondary/30',
+    Icon: Clock,
+  },
+  secondary_source_only: {
+    label: 'Secondary source only',
+    shortLabel: 'Secondary source',
+    className: 'bg-op-warning/12 text-op-warning border-op-warning/30',
+    Icon: Clock,
+  },
   curated_pending: {
     label: 'Curated / pending verification',
     shortLabel: 'Pending check',
@@ -40,7 +52,7 @@ const STATUS_META: Record<
     Icon: FlaskConical,
   },
   expired: {
-    label: 'Expired · Demo data',
+    label: 'Expired cycle',
     shortLabel: 'Expired',
     className: 'bg-op-danger/12 text-op-danger border-op-danger/30',
     Icon: AlertOctagon,
@@ -56,17 +68,11 @@ export function VerificationBadge({
     isDemo && status !== 'expired' ? 'demo_data' : status;
   const meta = STATUS_META[effectiveStatus];
   const Icon = meta.Icon;
-  const displayLabel =
-    effectiveStatus === 'expired' && !isDemo
-      ? compact
-        ? 'Expired'
-        : 'Expired'
-      : compact
-        ? meta.shortLabel
-        : meta.label;
+  const displayLabel = compact ? meta.shortLabel : meta.label;
 
   return (
     <span
+      title={`Source verification: ${meta.label} (independent of deadline confidence and eligibility)`}
       className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium leading-tight ${meta.className}`}
     >
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

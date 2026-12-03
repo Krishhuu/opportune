@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import type { OpportuneTheme } from '../../app/ThemeContext';
+import type { ResolvedOpportuneTheme } from '../../app/ThemeContext';
 
 const PORTAL_3D_COLORS: Record<
-  OpportuneTheme,
+  ResolvedOpportuneTheme,
   {
     primary: number;
     secondary: number;
@@ -29,10 +29,22 @@ const PORTAL_3D_COLORS: Record<
     accent: 0xe4ac50,
     metalTint: 0x453930,
   },
+  aurora: {
+    primary: 0x9b91c8,
+    secondary: 0x72b7ae,
+    accent: 0x91b6c9,
+    metalTint: 0x202e39,
+  },
+  custom: {
+    primary: 0x9b91c8,
+    secondary: 0x72b7ae,
+    accent: 0x91b6c9,
+    metalTint: 0x202e39,
+  },
 };
 
 interface PortalCanvas3DProps {
-  theme: OpportuneTheme;
+  theme: ResolvedOpportuneTheme;
   mouseNorm: { x: number; y: number };
   onWebGLUnsupported: () => void;
 }

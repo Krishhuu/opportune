@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Info, Plus, ShieldCheck, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, Info, ShieldCheck } from 'lucide-react';
 import type {
   AcademicScoreType,
   EducationStage,
@@ -8,6 +8,19 @@ import type {
 } from '../../types/student';
 import type { OpportunityCategory } from '../../types/opportunity';
 import { SelectInput } from './SelectInput';
+import { SmartSelect } from './SmartSelect';
+import { SmartCreatableSelect } from './SmartCreatableSelect';
+import { SmartMultiSelect } from './SmartMultiSelect';
+import {
+  EDUCATION_STAGE_OPTIONS,
+  getContextualCareerGoalOptions,
+  getContextualCourseOptions,
+  getContextualInterestOptions,
+  getContextualSkillOptions,
+  getContextualStreamOptions,
+  getYearOptionsForStage,
+  inferDisciplineDomain,
+} from '../../data/studentOptions';
 import { sanitizeAndValidateProfile } from '../../lib/validation/profileValidation';
 
 interface ProfileStepFormProps {
@@ -15,49 +28,6 @@ interface ProfileStepFormProps {
   onComplete: (profile: StudentProfile) => void;
   onSkipDemo?: () => void;
 }
-
-const EDUCATION_STAGES: Array<{
-  value: EducationStage;
-  subtitle: string;
-}> = [
-  { value: 'Class 9–10', subtitle: 'Secondary school foundation' },
-  { value: 'Class 11–12', subtitle: 'Senior secondary / Junior college' },
-  { value: 'Undergraduate', subtitle: 'B.Tech, B.Sc, B.A, B.Com, etc.' },
-  { value: 'Postgraduate', subtitle: 'M.Tech, M.Sc, MBA, M.A, etc.' },
-  { value: 'Fresh Graduate', subtitle: 'Recent graduate exploring next steps' },
-];
-
-const INTEREST_OPTIONS = [
-  'Web Development',
-  'Open Source',
-  'Civic Tech',
-  'Research',
-  'Mathematics & Logic',
-  'Public Policy',
-  'Design & Accessibility',
-  'Climate & Sustainability',
-];
-
-const SKILL_OPTIONS = [
-  'Python',
-  'HTML & CSS',
-  'JavaScript',
-  'Problem Solving',
-  'Technical Writing',
-  'Git',
-  'Data Literacy',
-  'Communication',
-  'Research',
-];
-
-const GOAL_OPTIONS = [
-  'First Technical Internship',
-  'Financial Aid / Scholarship',
-  'Build Portfolio Projects',
-  'Research Exposure',
-  'Competition / Hackathon Experience',
-  'Peer & Mentor Guidance',
-];
 
 const CATEGORY_OPTIONS: OpportunityCategory[] = [
   'Scholarship',
@@ -89,47 +59,66 @@ export function ProfileStepForm({
   const [validationErrors, setValidationErrors] = useState<
     Record<string, string>
   >({});
-  const [customSkillInput, setCustomSkillInput] = useState('');
-  const [customSkillError, setCustomSkillError] = useState<string | null>(null);
 
-  const handleAddCustomSkills = () => {
-    const rawParts = customSkillInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (rawParts.length === 0) {
-      setCustomSkillError('Enter a skill name (e.g., React, Figma, Excel).');
-      return;
-    }
-    const tooLong = rawParts.find((s) => s.length > 50);
-    if (tooLong) {
-      setCustomSkillError('Each skill must be 50 characters or fewer.');
-      return;
-    }
-    setDraft((prev) => {
-      const existingLower = new Set(prev.skills.map((s) => s.toLowerCase()));
-      const additions = rawParts.filter(
-        (s) => !existingLower.has(s.toLowerCase())
-      );
-      const next = [...prev.skills, ...additions].slice(0, 25);
-      return { ...prev, skills: next };
-    });
-    setCustomSkillInput('');
-    setCustomSkillError(null);
-  };
+  const disciplineDomain = useMemo(
+    () =>
+      inferDisciplineDomain(
+        draft.classOrCourse,
+        draft.specialization,
+        draft.educationStage,
+      ),
+    [draft.classOrCourse, draft.educationStage, draft.specialization],
+  );
 
-  const toggleTag = (
-    field: 'skills' | 'interests' | 'goals',
-    item: string
-  ) => {
-    setDraft((prev) => {
-      const list = prev[field];
-      const next = list.includes(item)
-        ? list.filter((v) => v !== item)
-        : [...list, item];
-      return { ...prev, [field]: next };
-    });
-  };
+  const courseOptions = useMemo(
+    () =>
+      getContextualCourseOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.classOrCourse ? [draft.classOrCourse] : [],
+      }),
+    [disciplineDomain, draft.classOrCourse, draft.educationStage],
+  );
+
+  const streamOptions = useMemo(
+    () =>
+      getContextualStreamOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.specialization ? [draft.specialization] : [],
+      }),
+    [disciplineDomain, draft.educationStage, draft.specialization],
+  );
+
+  const skillOptions = useMemo(
+    () =>
+      getContextualSkillOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.skills,
+      }),
+    [disciplineDomain, draft.educationStage, draft.skills],
+  );
+
+  const interestOptions = useMemo(
+    () =>
+      getContextualInterestOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.interests,
+      }),
+    [disciplineDomain, draft.educationStage, draft.interests],
+  );
+
+  const goalOptions = useMemo(
+    () =>
+      getContextualCareerGoalOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.goals,
+      }),
+    [disciplineDomain, draft.educationStage, draft.goals],
+  );
 
   const toggleCategory = (cat: OpportunityCategory) => {
     setDraft((prev) => {
@@ -281,86 +270,75 @@ export function ProfileStepForm({
             </div>
           </div>
 
-          <fieldset>
-            <legend className="text-sm font-semibold text-op-text">
-              Education level
-            </legend>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {EDUCATION_STAGES.map((item) => {
-                const selected = draft.educationStage === item.value;
-                return (
-                  <button
-                    key={item.value}
-                    type="button"
-                    onClick={() =>
-                      setDraft({ ...draft, educationStage: item.value })
-                    }
-                    aria-pressed={selected}
-                    className={`rounded-xl border p-4 text-left transition-all ${
-                      selected
-                        ? 'border-op-primary bg-op-primary/14 ring-1 ring-op-primary/40'
-                        : 'border-op-border bg-op-elevated/60 hover:border-op-primary/35'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold text-op-text">
-                        {item.value}
-                      </span>
-                      {selected ? (
-                        <Check className="h-4 w-4 text-op-primary" aria-hidden="true" />
-                      ) : null}
-                    </div>
-                    <p className="mt-1 text-xs text-op-muted">{item.subtitle}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SmartSelect
+              id="onb-stage"
+              label="Education level"
+              value={draft.educationStage}
+              onChange={(nextStage) =>
+                setDraft({
+                  ...draft,
+                  educationStage: nextStage as EducationStage,
+                })
+              }
+              options={EDUCATION_STAGE_OPTIONS}
+              placeholder="Select education stage"
+              searchPlaceholder="Search education stage..."
+            />
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div>
-              <label
-                htmlFor="onb-course"
-                className="block text-sm font-medium text-op-text"
-              >
-                Course / class
-              </label>
-              <input
-                id="onb-course"
-                type="text"
-                maxLength={100}
-                value={draft.classOrCourse}
-                onChange={(e) =>
-                  setDraft({ ...draft, classOrCourse: e.target.value })
-                }
-                placeholder="e.g., B.Tech, B.Sc, Class 11"
-                className="mt-1.5 h-11 w-full rounded-xl border border-op-border bg-op-bg px-3.5 text-sm text-op-text placeholder:text-op-muted focus:border-op-primary focus:outline-none"
-              />
-            </div>
+            <SmartCreatableSelect
+              id="onb-year-of-study"
+              label="Class / current year"
+              value={draft.yearOfStudy}
+              onChange={(yearOfStudy) =>
+                setDraft({ ...draft, yearOfStudy })
+              }
+              options={getYearOptionsForStage(draft.educationStage)}
+              placeholder="Select or enter class / year"
+              searchPlaceholder="Search or type custom year..."
+              createPrefix="Use custom year:"
+              clearable
+              maxLength={40}
+            />
+          </div>
 
-            <div>
-              <label
-                htmlFor="onb-specialization"
-                className="block text-sm font-medium text-op-text"
-              >
-                Specialization / stream
-              </label>
-              <input
-                id="onb-specialization"
-                type="text"
-                maxLength={100}
-                value={draft.specialization}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    specialization: e.target.value,
-                    fieldOfStudy: e.target.value,
-                  })
-                }
-                placeholder="e.g., Computer Science, Physics"
-                className="mt-1.5 h-11 w-full rounded-xl border border-op-border bg-op-bg px-3.5 text-sm text-op-text placeholder:text-op-muted focus:border-op-primary focus:outline-none"
-              />
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <SmartCreatableSelect
+              id="onb-course"
+              label="Course / class"
+              value={draft.classOrCourse}
+              onChange={(classOrCourse) =>
+                setDraft({ ...draft, classOrCourse })
+              }
+              options={courseOptions}
+              placeholder="Select or enter course / class"
+              searchPlaceholder="Search courses (e.g., B.Tech, MBBS, B.Com, Class 11)..."
+              createPrefix="Use custom course:"
+              clearable
+              maxLength={100}
+            />
+
+            <SmartCreatableSelect
+              id="onb-specialization"
+              label="Specialization / stream"
+              value={draft.specialization}
+              onChange={(specialization) =>
+                setDraft({
+                  ...draft,
+                  specialization,
+                  fieldOfStudy: specialization,
+                })
+              }
+              options={streamOptions}
+              placeholder="Select or enter stream / discipline"
+              searchPlaceholder="Search streams (e.g., Science PCM, Commerce, Computer Science)..."
+              createPrefix="Use custom stream:"
+              clearable
+              maxLength={100}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
 
             <div>
               <label
@@ -480,85 +458,17 @@ export function ProfileStepForm({
             </p>
           </div>
 
-          <div>
-            <span className="block text-sm font-semibold text-op-text">
-              Current skills
-            </span>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {SKILL_OPTIONS.map((item) => {
-                const selected = draft.skills.includes(item);
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => toggleTag('skills', item)}
-                    aria-pressed={selected}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                      selected
-                        ? 'border-op-secondary bg-op-secondary/20 text-op-text'
-                        : 'border-op-border bg-op-elevated/60 text-op-muted hover:text-op-text'
-                    }`}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
-              {draft.skills
-                .filter((skill) => !SKILL_OPTIONS.includes(skill))
-                .map((customSkill) => (
-                  <button
-                    key={customSkill}
-                    type="button"
-                    onClick={() => toggleTag('skills', customSkill)}
-                    aria-pressed={true}
-                    aria-label={`Remove custom skill ${customSkill}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-op-secondary bg-op-secondary/20 px-3.5 py-1.5 text-xs font-medium text-op-text transition-colors"
-                  >
-                    <span>{customSkill}</span>
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                ))}
-            </div>
-
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-              <div className="flex-1">
-                <label htmlFor="onb-custom-skill" className="sr-only">
-                  Add custom skills (comma-separated)
-                </label>
-                <input
-                  id="onb-custom-skill"
-                  type="text"
-                  maxLength={120}
-                  value={customSkillInput}
-                  onChange={(e) => {
-                    setCustomSkillInput(e.target.value);
-                    if (customSkillError) setCustomSkillError(null);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddCustomSkills();
-                    }
-                  }}
-                  placeholder="Add custom skill(s), e.g. React, TypeScript, AutoCAD"
-                  className="h-10 w-full rounded-xl border border-op-border bg-op-bg px-3.5 text-sm text-op-text placeholder:text-op-muted focus:border-op-primary focus:outline-none"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleAddCustomSkills}
-                className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-op-border bg-op-elevated px-4 text-xs font-semibold text-op-text hover:border-op-primary/50"
-              >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Add Skill</span>
-              </button>
-            </div>
-            {customSkillError ? (
-              <p role="alert" className="mt-1 text-xs text-op-danger">
-                {customSkillError}
-              </p>
-            ) : null}
-          </div>
+          <SmartMultiSelect
+            id="onb-skills"
+            label="Current skills"
+            values={draft.skills}
+            onChange={(skills) => setDraft({ ...draft, skills })}
+            options={skillOptions}
+            placeholder="Select or add skills..."
+            searchPlaceholder="Search skills (e.g., Python, Financial Accounting, Clinical Research)..."
+            createPrefix="Add custom skill:"
+            chipTone="secondary"
+          />
 
           <div>
             <label
@@ -578,57 +488,29 @@ export function ProfileStepForm({
             />
           </div>
 
-          <div>
-            <span className="block text-sm font-semibold text-op-text">
-              Areas of interest
-            </span>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {INTEREST_OPTIONS.map((item) => {
-                const selected = draft.interests.includes(item);
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => toggleTag('interests', item)}
-                    aria-pressed={selected}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                      selected
-                        ? 'border-op-primary bg-op-primary text-op-primary-fg'
-                        : 'border-op-border bg-op-elevated/60 text-op-muted hover:text-op-text'
-                    }`}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SmartMultiSelect
+            id="onb-interests"
+            label="Areas of interest"
+            values={draft.interests}
+            onChange={(interests) => setDraft({ ...draft, interests })}
+            options={interestOptions}
+            placeholder="Select or add interests..."
+            searchPlaceholder="Search interests or type custom..."
+            createPrefix="Add custom interest:"
+            chipTone="primary"
+          />
 
-          <div>
-            <span className="block text-sm font-semibold text-op-text">
-              Career goals
-            </span>
-            <div className="mt-2.5 flex flex-wrap gap-2">
-              {GOAL_OPTIONS.map((item) => {
-                const selected = draft.goals.includes(item);
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => toggleTag('goals', item)}
-                    aria-pressed={selected}
-                    className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
-                      selected
-                        ? 'border-op-success bg-op-success/20 text-op-text'
-                        : 'border-op-border bg-op-elevated/60 text-op-muted hover:text-op-text'
-                    }`}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <SmartMultiSelect
+            id="onb-goals"
+            label="Career goals"
+            values={draft.goals}
+            onChange={(goals) => setDraft({ ...draft, goals })}
+            options={goalOptions}
+            placeholder="Select or add career goals..."
+            searchPlaceholder="Search career goals or type custom..."
+            createPrefix="Add custom goal:"
+            chipTone="success"
+          />
         </div>
       ) : null}
 

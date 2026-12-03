@@ -1,20 +1,44 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { useAuth } from '../../app/AuthContext';
 import { useOpportune } from '../../app/OpportuneContext';
 import { usePersonalLearning } from '../../app/usePersonalLearning';
+import {
+  getContextualSkillOptions,
+  inferDisciplineDomain,
+} from '../../data/studentOptions';
 import { normalizeSkillKey } from '../../lib/storage/personalLearning';
 import type { SkillLevel } from '../../types/personalLearning';
-
-const LEVELS: SkillLevel[] = ['Beginner', 'Intermediate', 'Advanced'];
+import { SmartSkillSelect } from '../forms/SmartSkillSelect';
 
 export function MySkillsManager() {
-  const { profile, updateProfile, showToast } = useOpportune();
+  const { authMode } = useAuth();
+  const {
+    profile,
+    updateProfile,
+    saveAuthenticatedSkill,
+    removeAuthenticatedSkill,
+    showToast,
+  } = useOpportune();
   const { data, setSkillLevel, renameSkillLevel, deleteSkillLevel } = usePersonalLearning();
   const [formOpen, setFormOpen] = useState(false);
   const [editingName, setEditingName] = useState<string | null>(null);
   const [skillName, setSkillName] = useState('');
   const [skillLevel, setSkillLevelValue] = useState<SkillLevel | ''>('');
   const [error, setError] = useState('');
+
+  const contextualSkillOptions = useMemo(() => {
+    const domain = inferDisciplineDomain(
+      profile.classOrCourse,
+      profile.specialization,
+      profile.educationStage,
+    );
+    return getContextualSkillOptions({
+      stage: profile.educationStage,
+      domain,
+      existingValues: profile.skills,
+    });
+  }, [profile.classOrCourse, profile.educationStage, profile.skills, profile.specialization]);
 
   const openAdd = () => {
     setEditingName(null);
@@ -62,8 +86,17 @@ export function MySkillsManager() {
       return;
     }
 
+    if (authMode === 'authenticated') {
+      void saveAuthenticatedSkill(cleaned, skillLevel, editingName ?? undefined).then(
+        (ok) => {
+          if (ok) cancel();
+        },
+      );
+      return;
+    }
+
     const skills = editingName
-      ? profile.skills.map((skill) => skill === editingName ? cleaned : skill)
+      ? profile.skills.map((skill) => (skill === editingName ? cleaned : skill))
       : [...profile.skills, cleaned];
     updateProfile({ ...profile, skills });
     if (editingName) renameSkillLevel(editingName, cleaned, skillLevel);
@@ -72,7 +105,15 @@ export function MySkillsManager() {
   };
 
   const removeSkill = (name: string) => {
-    updateProfile({ ...profile, skills: profile.skills.filter((skill) => skill !== name) });
+    if (authMode === 'authenticated') {
+      void removeAuthenticatedSkill(name);
+      return;
+    }
+
+    updateProfile({
+      ...profile,
+      skills: profile.skills.filter((skill) => skill !== name),
+    });
     deleteSkillLevel(name);
     showToast(`Removed ${name} from My Skills.`);
   };
@@ -82,7 +123,13 @@ export function MySkillsManager() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="my-skills-heading" className="text-base font-bold text-op-text">My Skills</h3>
-          <p className="mt-1 text-xs text-op-muted">Skills and levels are stored with your local student profile.</p>
+          <p className="mt-1 text-xs text-op-muted">
+            {authMode === 'authenticated'
+              ? 'Skills and proficiency levels are synced to your authenticated Supabase student profile.'
+              : authMode === 'demo'
+                ? 'Skills and levels are stored with your local demo student profile.'
+                : 'Sign in or enter Demo Mode to persist skills and proficiency levels.'}
+          </p>
         </div>
         {!formOpen ? (
           <button type="button" onClick={openAdd} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-op-primary px-3.5 text-sm font-semibold text-op-primary-fg">
@@ -92,23 +139,19 @@ export function MySkillsManager() {
       </div>
 
       {formOpen ? (
-        <form onSubmit={saveSkill} className="mt-4 grid gap-3 rounded-xl border border-op-border bg-op-elevated/50 p-4 sm:grid-cols-[1fr_180px_auto] sm:items-end">
-          <div>
-            <label htmlFor="my-skill-name" className="block text-xs font-medium text-op-muted">Skill</label>
-            <input id="my-skill-name" autoFocus maxLength={100} value={skillName} onChange={(event) => setSkillName(event.target.value)} className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none" placeholder="e.g. Python" />
-          </div>
-          <div>
-            <label htmlFor="my-skill-level" className="block text-xs font-medium text-op-muted">Level</label>
-            <select id="my-skill-level" value={skillLevel} onChange={(event) => setSkillLevelValue(event.target.value as SkillLevel)} className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none">
-              <option value="" disabled>Choose level</option>
-              {LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
-            </select>
-          </div>
+        <form onSubmit={saveSkill} className="mt-4 grid gap-3 rounded-xl border border-op-border bg-op-elevated/50 p-4 sm:grid-cols-[1fr_auto] sm:items-end">
+          <SmartSkillSelect
+            skillName={skillName}
+            onSkillNameChange={setSkillName}
+            skillLevel={skillLevel}
+            onSkillLevelChange={setSkillLevelValue}
+            options={contextualSkillOptions}
+          />
           <div className="flex gap-2">
             <button type="submit" className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-op-primary px-3 text-sm font-semibold text-op-primary-fg"><Check className="h-4 w-4" aria-hidden="true" /> Save</button>
             <button type="button" onClick={cancel} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-op-border px-3 text-sm text-op-text"><X className="h-4 w-4" aria-hidden="true" /> Cancel</button>
           </div>
-          {error ? <p role="alert" className="text-xs text-op-danger sm:col-span-3">{error}</p> : null}
+          {error ? <p role="alert" className="text-xs text-op-danger sm:col-span-2">{error}</p> : null}
         </form>
       ) : null}
 

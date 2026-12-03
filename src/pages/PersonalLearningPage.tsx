@@ -1,12 +1,19 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { AppShell } from '../components/layout/AppShell';
+import { useOpportune } from '../app/OpportuneContext';
 import { usePersonalLearning } from '../app/usePersonalLearning';
 
 export function PersonalLearningPage() {
+  const { activeProfileId } = useOpportune();
   const { data, addGoal, deleteGoal, addTask, toggleTask, deleteTask, totalTasks, completedTasks, completionPercent } = usePersonalLearning();
   const [goalTitle, setGoalTitle] = useState('');
   const [taskDrafts, setTaskDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setGoalTitle('');
+    setTaskDrafts({});
+  }, [activeProfileId]);
 
   const submitGoal = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();

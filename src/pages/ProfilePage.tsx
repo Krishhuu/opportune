@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Pencil,
   Check,
@@ -10,8 +10,24 @@ import {
   Database,
 } from 'lucide-react';
 import { AppShell } from '../components/layout/AppShell';
+import { LoadingState } from '../components/feedback/LoadingState';
 import { MySkillsManager } from '../components/profile/MySkillsManager';
+import { ProfileSwitcherManager } from '../components/profile/ProfileSwitcherManager';
 import { SelectInput } from '../components/forms/SelectInput';
+import { SmartSelect } from '../components/forms/SmartSelect';
+import { SmartCreatableSelect } from '../components/forms/SmartCreatableSelect';
+import { SmartMultiSelect } from '../components/forms/SmartMultiSelect';
+import {
+  EDUCATION_STAGE_OPTIONS,
+  getContextualCareerGoalOptions,
+  getContextualCourseOptions,
+  getContextualInterestOptions,
+  getContextualSkillOptions,
+  getContextualStreamOptions,
+  getYearOptionsForStage,
+  inferDisciplineDomain,
+} from '../data/studentOptions';
+import { useAuth } from '../app/AuthContext';
 import { useOpportune } from '../app/OpportuneContext';
 import {
   computeProfileCompletion,
@@ -24,14 +40,6 @@ import type {
   StudentProfile,
 } from '../types/student';
 import type { OpportunityCategory } from '../types/opportunity';
-
-const STAGES: EducationStage[] = [
-  'Class 9–10',
-  'Class 11–12',
-  'Undergraduate',
-  'Postgraduate',
-  'Fresh Graduate',
-];
 
 const MODES: ParticipationMode[] = ['Remote', 'Hybrid', 'In-person', 'Any'];
 
@@ -46,30 +54,103 @@ const ALL_CATS: OpportunityCategory[] = [
 ];
 
 export function ProfilePage() {
-  const { profile, updateProfile, resetDemoState, backendMode } = useOpportune();
+  const { authMode, loading: authLoading } = useAuth();
+  const {
+    activeProfileId,
+    profile,
+    updateProfile,
+    resetDemoState,
+    backendMode,
+    workspaceError,
+    isHydrated,
+  } = useOpportune();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<StudentProfile>(profile);
-  const [skillsInput, setSkillsInput] = useState(profile.skills.join(', '));
   const [projectsInput, setProjectsInput] = useState(
     profile.experienceAndProjects.join('\n')
   );
-  const [interestsInput, setInterestsInput] = useState(
-    profile.interests.join(', ')
-  );
-  const [goalsInput, setGoalsInput] = useState(profile.goals.join(', '));
   const [scoreInput, setScoreInput] = useState(
     profile.academicScoreValue !== null ? String(profile.academicScoreValue) : ''
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
 
+  const disciplineDomain = useMemo(
+    () =>
+      inferDisciplineDomain(
+        draft.classOrCourse,
+        draft.specialization,
+        draft.educationStage,
+      ),
+    [draft.classOrCourse, draft.educationStage, draft.specialization],
+  );
+
+  const courseOptions = useMemo(
+    () =>
+      getContextualCourseOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.classOrCourse ? [draft.classOrCourse] : [],
+      }),
+    [disciplineDomain, draft.classOrCourse, draft.educationStage],
+  );
+
+  const streamOptions = useMemo(
+    () =>
+      getContextualStreamOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.specialization ? [draft.specialization] : [],
+      }),
+    [disciplineDomain, draft.educationStage, draft.specialization],
+  );
+
+  const skillOptions = useMemo(
+    () =>
+      getContextualSkillOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.skills,
+      }),
+    [disciplineDomain, draft.educationStage, draft.skills],
+  );
+
+  const interestOptions = useMemo(
+    () =>
+      getContextualInterestOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.interests,
+      }),
+    [disciplineDomain, draft.educationStage, draft.interests],
+  );
+
+  const goalOptions = useMemo(
+    () =>
+      getContextualCareerGoalOptions({
+        stage: draft.educationStage,
+        domain: disciplineDomain,
+        existingValues: draft.goals,
+      }),
+    [disciplineDomain, draft.educationStage, draft.goals],
+  );
+
+  useEffect(() => {
+    setEditing(false);
+    setDraft(profile);
+    setProjectsInput(profile.experienceAndProjects.join('\n'));
+    setScoreInput(
+      profile.academicScoreValue !== null
+        ? String(profile.academicScoreValue)
+        : '',
+    );
+    setErrors({});
+  }, [activeProfileId, profile]);
+
   const completion = computeProfileCompletion(profile);
 
   const startEdit = () => {
     setDraft(profile);
-    setSkillsInput(profile.skills.join(', '));
     setProjectsInput(profile.experienceAndProjects.join('\n'));
-    setInterestsInput(profile.interests.join(', '));
-    setGoalsInput(profile.goals.join(', '));
     setScoreInput(
       profile.academicScoreValue !== null
         ? String(profile.academicScoreValue)
@@ -78,13 +159,6 @@ export function ProfilePage() {
     setErrors({});
     setEditing(true);
   };
-
-  const parseCommaList = (raw: string) =>
-    raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 20);
 
   const toggleCategory = (cat: OpportunityCategory) => {
     setDraft((prev) => {
@@ -109,14 +183,11 @@ export function ProfilePage() {
       fieldOfStudy: draft.specialization || draft.fieldOfStudy,
       academicScoreValue:
         draft.academicScoreType === 'none' ? null : parsedScore,
-      skills: parseCommaList(skillsInput),
       experienceAndProjects: projectsInput
         .split('\n')
         .map((s) => s.trim())
         .filter(Boolean)
         .slice(0, 15),
-      interests: parseCommaList(interestsInput),
-      goals: parseCommaList(goalsInput),
       onboarded: true,
     };
 
@@ -136,6 +207,17 @@ export function ProfilePage() {
     setErrors({});
     setEditing(false);
   };
+
+  if (authLoading || !isHydrated) {
+    return (
+      <AppShell
+        title="My Profile"
+        breadcrumbs={[{ label: 'Overview', to: '/dashboard' }, { label: 'My Profile' }]}
+      >
+        <LoadingState label="Loading student profile..." />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
@@ -196,16 +278,29 @@ export function ProfilePage() {
               </>
             )}
 
-            <button
-              type="button"
-              onClick={handleReset}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-op-border bg-op-elevated px-3.5 text-xs font-medium text-op-muted hover:border-op-warning/45 hover:text-op-text"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reset Profile</span>
-            </button>
+            {authMode === 'demo' ? (
+              <button
+                type="button"
+                onClick={handleReset}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-op-border bg-op-elevated px-3.5 text-xs font-medium text-op-muted hover:border-op-warning/45 hover:text-op-text"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset Profile</span>
+              </button>
+            ) : null}
           </div>
         </div>
+
+        {workspaceError ? (
+          <div
+            role="alert"
+            className="rounded-2xl border border-op-danger/35 bg-op-danger/10 px-4 py-3 text-xs text-op-danger"
+          >
+            {workspaceError}
+          </div>
+        ) : null}
+
+        <ProfileSwitcherManager />
 
         <MySkillsManager />
 
@@ -252,63 +347,69 @@ export function ProfilePage() {
                     ) : null}
                   </div>
 
-                  <div>
-                    <label htmlFor="prof-stage" className="block text-xs font-medium text-op-muted">
-                      Education level
-                    </label>
-                    <SelectInput
-                      id="prof-stage"
-                      wrapperClassName="mt-1.5"
-                      value={draft.educationStage}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          educationStage: e.target.value as EducationStage,
-                        })
-                      }
-                      className="!py-2"
-                    >
-                      {STAGES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </SelectInput>
-                  </div>
+                  <SmartSelect
+                    id="prof-stage"
+                    label="Education level"
+                    value={draft.educationStage}
+                    onChange={(nextStage) =>
+                      setDraft({
+                        ...draft,
+                        educationStage: nextStage as EducationStage,
+                      })
+                    }
+                    options={EDUCATION_STAGE_OPTIONS}
+                    placeholder="Select education stage"
+                    searchPlaceholder="Search education stage..."
+                  />
 
-                  <div>
-                    <label htmlFor="prof-course" className="block text-xs font-medium text-op-muted">
-                      Course / class
-                    </label>
-                    <input
-                      id="prof-course"
-                      type="text"
-                      maxLength={100}
-                      value={draft.classOrCourse}
-                      onChange={(e) => setDraft({ ...draft, classOrCourse: e.target.value })}
-                      className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
-                    />
-                  </div>
+                  <SmartCreatableSelect
+                    id="prof-year-of-study"
+                    label="Class / current year"
+                    value={draft.yearOfStudy}
+                    onChange={(yearOfStudy) =>
+                      setDraft({ ...draft, yearOfStudy })
+                    }
+                    options={getYearOptionsForStage(draft.educationStage)}
+                    placeholder="Select or enter class / year"
+                    searchPlaceholder="Search or type custom year..."
+                    createPrefix="Use custom year:"
+                    clearable
+                    maxLength={40}
+                  />
 
-                  <div>
-                    <label htmlFor="prof-spec" className="block text-xs font-medium text-op-muted">
-                      Specialization / stream
-                    </label>
-                    <input
-                      id="prof-spec"
-                      type="text"
-                      maxLength={100}
-                      value={draft.specialization}
-                      onChange={(e) =>
-                        setDraft({
-                          ...draft,
-                          specialization: e.target.value,
-                          fieldOfStudy: e.target.value,
-                        })
-                      }
-                      className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
-                    />
-                  </div>
+                  <SmartCreatableSelect
+                    id="prof-course"
+                    label="Course / class"
+                    value={draft.classOrCourse}
+                    onChange={(classOrCourse) =>
+                      setDraft({ ...draft, classOrCourse })
+                    }
+                    options={courseOptions}
+                    placeholder="Select or enter course / class"
+                    searchPlaceholder="Search courses (e.g., B.Tech, MBBS, B.Com, Class 11)..."
+                    createPrefix="Use custom course:"
+                    clearable
+                    maxLength={100}
+                  />
+
+                  <SmartCreatableSelect
+                    id="prof-spec"
+                    label="Specialization / stream"
+                    value={draft.specialization}
+                    onChange={(specialization) =>
+                      setDraft({
+                        ...draft,
+                        specialization,
+                        fieldOfStudy: specialization,
+                      })
+                    }
+                    options={streamOptions}
+                    placeholder="Select or enter stream / discipline"
+                    searchPlaceholder="Search streams (e.g., Science PCM, Commerce, Computer Science)..."
+                    createPrefix="Use custom stream:"
+                    clearable
+                    maxLength={100}
+                  />
 
                   <div>
                     <label htmlFor="prof-inst" className="block text-xs font-medium text-op-muted">
@@ -443,19 +544,18 @@ export function ProfilePage() {
               </h3>
 
               {editing ? (
-                <div className="mt-4 space-y-4">
-                  <div>
-                    <label htmlFor="prof-skills" className="block text-xs font-medium text-op-muted">
-                      Skills (comma-separated)
-                    </label>
-                    <input
-                      id="prof-skills"
-                      type="text"
-                      value={skillsInput}
-                      onChange={(e) => setSkillsInput(e.target.value)}
-                      className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
-                    />
-                  </div>
+                <div className="mt-4 space-y-5">
+                  <SmartMultiSelect
+                    id="prof-skills"
+                    label="Skills"
+                    values={draft.skills}
+                    onChange={(skills) => setDraft({ ...draft, skills })}
+                    options={skillOptions}
+                    placeholder="Select or add skills..."
+                    searchPlaceholder="Search skills or type custom..."
+                    createPrefix="Add custom skill:"
+                    chipTone="secondary"
+                  />
                   <div>
                     <label htmlFor="prof-projects" className="block text-xs font-medium text-op-muted">
                       Experience &amp; projects (one per line)
@@ -468,30 +568,28 @@ export function ProfilePage() {
                       className="mt-1.5 w-full rounded-xl border border-op-border bg-op-bg p-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
                     />
                   </div>
-                  <div>
-                    <label htmlFor="prof-interests" className="block text-xs font-medium text-op-muted">
-                      Interests (comma-separated)
-                    </label>
-                    <input
-                      id="prof-interests"
-                      type="text"
-                      value={interestsInput}
-                      onChange={(e) => setInterestsInput(e.target.value)}
-                      className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="prof-goals" className="block text-xs font-medium text-op-muted">
-                      Career goals (comma-separated)
-                    </label>
-                    <input
-                      id="prof-goals"
-                      type="text"
-                      value={goalsInput}
-                      onChange={(e) => setGoalsInput(e.target.value)}
-                      className="mt-1.5 h-10 w-full rounded-xl border border-op-border bg-op-bg px-3 text-sm text-op-text focus:border-op-primary focus:outline-none"
-                    />
-                  </div>
+                  <SmartMultiSelect
+                    id="prof-interests"
+                    label="Interests"
+                    values={draft.interests}
+                    onChange={(interests) => setDraft({ ...draft, interests })}
+                    options={interestOptions}
+                    placeholder="Select or add interests..."
+                    searchPlaceholder="Search interests or type custom..."
+                    createPrefix="Add custom interest:"
+                    chipTone="primary"
+                  />
+                  <SmartMultiSelect
+                    id="prof-goals"
+                    label="Career goals"
+                    values={draft.goals}
+                    onChange={(goals) => setDraft({ ...draft, goals })}
+                    options={goalOptions}
+                    placeholder="Select or add career goals..."
+                    searchPlaceholder="Search career goals or type custom..."
+                    createPrefix="Add custom goal:"
+                    chipTone="success"
+                  />
                 </div>
               ) : (
                 <div className="mt-4 space-y-4">
@@ -693,7 +791,21 @@ export function ProfilePage() {
                 <span>Active Persistence Mode</span>
               </div>
               <p className="mt-2 text-xs leading-relaxed text-op-muted">
-                {backendMode === 'sqlite-api' ? (
+                {backendMode === 'supabase' ? (
+                  <>
+                    Connected to your <strong className="text-op-text">authenticated Supabase account</strong>{' '}
+                    (profile, skills, interests, and career goals synced).
+                  </>
+                ) : authMode === 'authenticated' || backendMode === 'supabase-pending' ? (
+                  <>
+                    Connecting to your <strong className="text-op-text">authenticated Supabase account</strong>...
+                  </>
+                ) : authMode === 'guest' ? (
+                  <>
+                    <strong className="text-op-text">Guest browsing mode</strong>{' '}
+                    — sign in or enter Demo Mode to persist profile changes.
+                  </>
+                ) : backendMode === 'sqlite-api' ? (
                   <>
                     Connected to <strong className="text-op-text">local SQLite dev database</strong>{' '}
                     (<code>/api/*</code>) mirrored to browser <code>localStorage</code>.

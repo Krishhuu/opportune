@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -18,8 +18,10 @@ import { ChecklistItem } from '../components/cards/ChecklistItem';
 import { EmptyState } from '../components/feedback/EmptyState';
 import { OpportunityCard } from '../components/cards/OpportunityCard';
 import { SelectInput } from '../components/forms/SelectInput';
+import { useAuth } from '../app/AuthContext';
 import { useOpportune } from '../app/OpportuneContext';
 import { evaluateOpportunityForProfile } from '../lib/matching/matchingEngine';
+import { describePersistenceMode } from '../lib/storage/workspaceIsolation';
 import { formatDisplayDate } from '../lib/formatters';
 import type { ApplicationStatus } from '../types/application';
 
@@ -32,11 +34,13 @@ const ALL_STATUSES: ApplicationStatus[] = [
 ];
 
 export function TrackerPage() {
+  const { authMode } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') === 'saved' ? 'saved' : 'tracker';
 
   const {
     opportunities,
+    activeProfileId,
     profile,
     savedIds,
     toggleSaveOpportunity,
@@ -51,6 +55,10 @@ export function TrackerPage() {
 
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | 'All'>('All');
   const [newTaskInputs, setNewTaskInputs] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setNewTaskInputs({});
+  }, [activeProfileId]);
 
   const savedOpportunities = opportunities.filter((opp) =>
     savedIds.includes(opp.id)
@@ -180,14 +188,16 @@ export function TrackerPage() {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={resetDemoState}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-op-border bg-op-surface px-3 text-xs font-medium text-op-muted hover:border-op-warning/45 hover:text-op-text"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Reset Workspace</span>
-            </button>
+            {authMode === 'demo' ? (
+              <button
+                type="button"
+                onClick={resetDemoState}
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-op-border bg-op-surface px-3 text-xs font-medium text-op-muted hover:border-op-warning/45 hover:text-op-text"
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset Workspace</span>
+              </button>
+            ) : null}
           </div>
         </div>
 
@@ -226,10 +236,7 @@ export function TrackerPage() {
             <Info className="mt-0.5 h-4 w-4 shrink-0 text-op-secondary" aria-hidden="true" />
             <p>
               <strong className="text-op-text">Persistence status:</strong>{' '}
-              {backendMode === 'sqlite-api'
-                ? 'Synced to local SQLite dev database + browser localStorage across reloads.'
-                : 'Saved in validated browser localStorage across reloads.'}{' '}
-              This single-user prototype storage is not encrypted production auth.
+              {describePersistenceMode(authMode, backendMode)}
             </p>
           </div>
         </div>

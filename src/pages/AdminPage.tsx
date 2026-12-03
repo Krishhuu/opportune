@@ -23,7 +23,27 @@ import { AppShell } from '../components/layout/AppShell';
 import { VerificationBadge } from '../components/badges/VerificationBadge';
 import { DeadlineBadge } from '../components/badges/DeadlineBadge';
 import { AdminOpportunityForm } from '../components/admin/AdminOpportunityForm';
+import { useAuth } from '../app/AuthContext';
 import { useOpportune } from '../app/OpportuneContext';
+import { supabase } from '../lib/supabase';
+import {
+  archiveSupabaseOpportunity,
+  checkSupabaseAdminRole,
+  createSupabaseOpportunity,
+  deleteSupabaseOpportunity,
+  fetchSupabaseAdminAuditLogs,
+  fetchSupabaseAdminCatalogue,
+  getAdminBackendTargetLabel,
+  resolveAdminBackendMode,
+  restoreSupabaseOpportunity,
+  updateSupabaseOpportunity,
+  type AccountRole,
+} from '../lib/storage/adminCatalogue';
+import { getTodayIstIso } from '../lib/lifecycle/opportunityLifecycle';
+import {
+  computeAdminReviewSummary,
+  evaluateAdminReviewStatus,
+} from '../lib/lifecycle/adminReview';
 import { inspectOpportunityCompleteness } from '../lib/validation/opportunityValidation';
 import { formatDisplayDate } from '../lib/formatters';
 import { getSafeHostname } from '../lib/security/url';
@@ -55,6 +75,7 @@ interface AdminStats {
 type AdminFilterTab =
   | 'all'
   | 'active'
+  | 'stale_review'
   | 'pending'
   | 'verified'
   | 'expired'
@@ -72,10 +93,54 @@ const INITIAL_SESSION: AdminSessionState = {
   isProductionAuth: false,
 };
 
+function computeAdminStats(opps: Opportunity[], todayIso: string): AdminStats {
+  const nonArchived = opps.filter((o) => !o.isArchived);
+  let incompleteCount = 0;
+  let linkFlaggedCount = 0;
+  let expiredCount = 0;
+  let upcomingDeadlines = 0;
+
+  for (const opp of nonArchived) {
+    const report = inspectOpportunityCompleteness(opp, todayIso);
+    if (report.isIncomplete) incompleteCount++;
+    if (report.linkFlags.length > 0) linkFlaggedCount++;
+    if (opp.verificationStatus === 'expired' || report.isExpiredByDate) {
+      expiredCount++;
+    } else if (opp.deadline && opp.deadline >= todayIso) {
+      upcomingDeadlines++;
+    }
+  }
+
+  return {
+    total: opps.length,
+    active: nonArchived.length - expiredCount,
+    expired: expiredCount,
+    pendingVerification: nonArchived.filter(
+      (o) => o.verificationStatus === 'curated_pending'
+    ).length,
+    verified: nonArchived.filter(
+      (o) => o.verificationStatus === 'official_source_checked' && !o.isDemo
+    ).length,
+    demoCount: nonArchived.filter((o) => o.isDemo).length,
+    archived: opps.filter((o) => o.isArchived).length,
+    upcomingDeadlines,
+    incompleteCount,
+    linkFlaggedCount,
+  };
+}
+
 export function AdminPage() {
+  const { user, authMode, isConfigured, loading: authLoading } = useAuth();
   const { backendMode, refreshOpportunities, showToast } = useOpportune();
 
   const [session, setSession] = useState<AdminSessionState>(INITIAL_SESSION);
+  const [supabaseRoleState, setSupabaseRoleState] = useState<{
+    loading: boolean;
+    role: AccountRole | null;
+    error: string | null;
+  }>({ loading: false, role: null, error: null });
+  const [catalogueError, setCatalogueError] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
   const [actorInput, setActorInput] = useState('local-dev-curator');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -98,7 +163,20 @@ export function AdminPage() {
   const [serverMessage, setServerMessage] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getTodayIstIso();
+
+  const adminBackend = resolveAdminBackendMode({
+    isSupabaseConfigured: isConfigured,
+    authMode,
+    userId: user?.id,
+    supabaseRole: supabaseRoleState.role,
+    hasLocalDevAdminSession: session.authenticated,
+    isProduction: Boolean(import.meta.env?.PROD),
+  });
+  const backendTargetLabel = getAdminBackendTargetLabel(
+    adminBackend,
+    import.meta.env?.VITE_SUPABASE_URL,
+  );
 
   const checkSession = useCallback(async () => {
     try {
@@ -127,7 +205,35 @@ export function AdminPage() {
 
   const fetchAdminCatalogue = useCallback(async () => {
     setLoadingCatalogue(true);
+    setCatalogueError(null);
+    setAuditError(null);
     try {
+      if (adminBackend === 'supabase') {
+        const [catRes, logsRes] = await Promise.all([
+          fetchSupabaseAdminCatalogue(supabase),
+          fetchSupabaseAdminAuditLogs(supabase),
+        ]);
+        if (!catRes.ok) {
+          setCatalogueError(
+            catRes.error ?? 'Failed to load Supabase admin catalogue.'
+          );
+          return;
+        }
+        setAdminOpps(catRes.opportunities);
+        setStats(computeAdminStats(catRes.opportunities, todayIso));
+        if (!logsRes.ok) {
+          setAuditError(
+            logsRes.error ?? 'Failed to load Supabase audit logs.'
+          );
+          setAuditLogs([]);
+        } else {
+          setAuditLogs(logsRes.logs);
+        }
+        return;
+      }
+
+      if (adminBackend !== 'sqlite') return;
+
       const res = await fetch('/api/admin/catalogue', {
         method: 'GET',
         credentials: 'same-origin',
@@ -136,7 +242,10 @@ export function AdminPage() {
         setSession((prev) => ({ ...prev, authenticated: false }));
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        setCatalogueError('Failed to load SQLite admin catalogue.');
+        return;
+      }
       const data = (await res.json()) as {
         opportunities: Opportunity[];
         stats: AdminStats;
@@ -148,17 +257,44 @@ export function AdminPage() {
     } finally {
       setLoadingCatalogue(false);
     }
-  }, []);
+  }, [adminBackend, todayIso]);
 
   useEffect(() => {
-    void checkSession();
-  }, [checkSession]);
+    if (!isConfigured || authMode !== 'authenticated' || !user?.id) {
+      setSupabaseRoleState({ loading: false, role: null, error: null });
+      return;
+    }
+    let cancelled = false;
+    setSupabaseRoleState({ loading: true, role: null, error: null });
+    void checkSupabaseAdminRole(supabase, user.id).then((res) => {
+      if (cancelled) return;
+      setSupabaseRoleState({
+        loading: false,
+        role: res.role,
+        error: res.ok ? null : (res.error ?? 'Admin or curator role required.'),
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isConfigured, authMode, user?.id]);
 
   useEffect(() => {
-    if (session.authenticated) {
+    if (!isConfigured || authMode === 'demo') {
+      void checkSession();
+    } else {
+      setSession((prev) => ({ ...prev, loading: false }));
+    }
+  }, [checkSession, isConfigured, authMode]);
+
+  useEffect(() => {
+    if (
+      adminBackend === 'supabase' ||
+      (adminBackend === 'sqlite' && session.authenticated)
+    ) {
       void fetchAdminCatalogue();
     }
-  }, [session.authenticated, fetchAdminCatalogue]);
+  }, [adminBackend, session.authenticated, fetchAdminCatalogue]);
 
   const handleAdminSignIn = async (e: FormEvent) => {
     e.preventDefault();
@@ -245,6 +381,37 @@ export function AdminPage() {
     setServerErrors({});
     setServerMessage(null);
     try {
+      if (adminBackend === 'supabase') {
+        const existingOpp = isEdit && existingId
+          ? adminOpps.find((o) => o.id === existingId)
+          : undefined;
+        const result =
+          isEdit && existingId && existingOpp
+            ? await updateSupabaseOpportunity(
+                supabase,
+                existingId,
+                payload,
+                existingOpp,
+              )
+            : await createSupabaseOpportunity(supabase, payload);
+
+        if (!result.ok) {
+          setServerErrors(result.errors ?? {});
+          setServerMessage(result.error ?? 'Failed to save opportunity.');
+          return;
+        }
+
+        setEditorMode({ open: false });
+        await fetchAdminCatalogue();
+        await refreshOpportunities();
+        showToast(
+          isEdit
+            ? 'Opportunity updated in Supabase and synced to student catalogue.'
+            : 'New opportunity created in Supabase (pending verification unless source checked).'
+        );
+        return;
+      }
+
       const url = isEdit && existingId
         ? `/api/admin/opportunities/${encodeURIComponent(existingId)}`
         : '/api/admin/opportunities';
@@ -286,6 +453,23 @@ export function AdminPage() {
     opp: Opportunity,
     nextStatus: 'curated_pending' | 'expired'
   ) => {
+    if (adminBackend === 'supabase') {
+      const result = await updateSupabaseOpportunity(
+        supabase,
+        opp.id,
+        { verificationStatus: nextStatus },
+        opp,
+      );
+      if (result.ok) {
+        await fetchAdminCatalogue();
+        await refreshOpportunities();
+        showToast(`Status updated to "${nextStatus}".`);
+      } else {
+        showToast(result.error ?? 'Status update failed.');
+      }
+      return;
+    }
+
     const res = await fetch(
       `/api/admin/opportunities/${encodeURIComponent(opp.id)}`,
       {
@@ -308,6 +492,24 @@ export function AdminPage() {
   };
 
   const handleArchiveToggle = async (opp: Opportunity) => {
+    if (adminBackend === 'supabase') {
+      const result = opp.isArchived
+        ? await restoreSupabaseOpportunity(supabase, opp.id)
+        : await archiveSupabaseOpportunity(supabase, opp.id);
+      if (result.ok) {
+        await fetchAdminCatalogue();
+        await refreshOpportunities();
+        showToast(
+          opp.isArchived
+            ? 'Opportunity restored to student catalogue.'
+            : 'Opportunity archived from student catalogue.'
+        );
+      } else {
+        showToast(result.error ?? 'Archive update failed.');
+      }
+      return;
+    }
+
     const endpoint = opp.isArchived ? 'restore' : 'archive';
     const res = await fetch(
       `/api/admin/opportunities/${encodeURIComponent(opp.id)}/${endpoint}`,
@@ -328,6 +530,19 @@ export function AdminPage() {
   };
 
   const handleDeleteOpportunity = async (opp: Opportunity) => {
+    if (adminBackend === 'supabase') {
+      const result = await deleteSupabaseOpportunity(supabase, opp.id);
+      if (result.ok) {
+        setPendingDeleteId(null);
+        await fetchAdminCatalogue();
+        await refreshOpportunities();
+        showToast(`Deleted "${opp.title}" (student snapshots preserved).`);
+      } else {
+        showToast(result.error ?? 'Delete failed.');
+      }
+      return;
+    }
+
     const res = await fetch(
       `/api/admin/opportunities/${encodeURIComponent(opp.id)}`,
       {
@@ -343,14 +558,20 @@ export function AdminPage() {
     }
   };
 
+  const reviewSummary = useMemo(
+    () => computeAdminReviewSummary(adminOpps, todayIso),
+    [adminOpps, todayIso],
+  );
+
   const filteredOpps = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return adminOpps
       .map((opp) => ({
         opp,
         report: inspectOpportunityCompleteness(opp, todayIso),
+        review: evaluateAdminReviewStatus(opp, todayIso),
       }))
-      .filter(({ opp, report }) => {
+      .filter(({ opp, report, review }) => {
         if (activeTab === 'archived') {
           if (!opp.isArchived) return false;
         } else if (opp.isArchived) {
@@ -361,6 +582,8 @@ export function AdminPage() {
           if (opp.verificationStatus === 'expired' || report.isExpiredByDate) {
             return false;
           }
+        } else if (activeTab === 'stale_review') {
+          if (!review.needsReview) return false;
         } else if (activeTab === 'pending') {
           if (opp.verificationStatus !== 'curated_pending') return false;
         } else if (activeTab === 'verified') {
@@ -396,41 +619,88 @@ export function AdminPage() {
       ]}
     >
       <div className="space-y-6">
-        {/* Honest Environment / Security Notice */}
-        <div className="rounded-2xl border border-op-warning/35 bg-op-warning/10 p-4 text-xs leading-relaxed text-op-text">
-          <div className="flex items-start gap-2.5">
-            <ShieldAlert
-              className="mt-0.5 h-4 w-4 shrink-0 text-op-warning"
-              aria-hidden="true"
-            />
-            <div>
-              <p className="font-semibold text-op-warning">
-                Development / Demo-Only Admin Interface ({session.adminAuthMode})
-              </p>
-              <p className="mt-1 text-op-muted">
-                Backend authorization enforces an active server-side{' '}
-                <code>HttpOnly</code> admin session cookie on all{' '}
-                <code>/api/admin/*</code> mutations and rejects student requests
-                (HTTP 401/403). Full multi-user SSO &amp; role-based access
-                control are not yet deployed. Admin endpoints never expose
-                student profiles, notes, or private application records.
-              </p>
+        {/* Backend Target Indicator & Security Notice */}
+        <div
+          className={`rounded-2xl border p-4 text-xs leading-relaxed text-op-text ${
+            adminBackend === 'supabase'
+              ? 'border-op-success/35 bg-op-success/10'
+              : adminBackend === 'forbidden'
+                ? 'border-op-danger/35 bg-op-danger/10'
+                : 'border-op-warning/35 bg-op-warning/10'
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <ShieldAlert
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  adminBackend === 'supabase'
+                    ? 'text-op-success'
+                    : adminBackend === 'forbidden'
+                      ? 'text-op-danger'
+                      : 'text-op-warning'
+                }`}
+                aria-hidden="true"
+              />
+              <div>
+                <p className="font-semibold text-op-text">
+                  Backend Target: {backendTargetLabel}
+                </p>
+                <p className="mt-1 text-op-muted">
+                  {adminBackend === 'supabase'
+                    ? 'Authenticated via Supabase RBAC (public.account_roles + PostgreSQL RLS). Audit logs and snapshot preservation are enforced by database triggers.'
+                    : adminBackend === 'sqlite'
+                      ? `Local SQLite dev mode (${session.adminAuthMode}). Mutations use HttpOnly admin session cookies on /api/admin/* and never write to Supabase.`
+                      : 'Admin mutations are locked until an authorized administrator or curator session is verified.'}
+                </p>
+              </div>
             </div>
+            <span className="rounded-full border border-op-border bg-op-surface px-3 py-1 text-[11px] font-semibold text-op-text">
+              {backendTargetLabel}
+            </span>
           </div>
         </div>
 
-        {backendMode !== 'sqlite-api' ? (
+        {authLoading || supabaseRoleState.loading || (adminBackend === 'sqlite' && session.loading) ? (
+          <div className="rounded-2xl border border-op-border bg-op-surface p-8 text-center text-sm text-op-muted">
+            Checking administrator authorization...
+          </div>
+        ) : adminBackend === 'forbidden' ? (
+          <div
+            role="alert"
+            className="rounded-2xl border border-op-danger/35 bg-op-danger/10 p-6 text-sm text-op-text"
+          >
+            <h2 className="font-bold text-op-danger">
+              Access Restricted — Administrator or Curator Role Required
+            </h2>
+            <p className="mt-2 text-xs text-op-muted">
+              {supabaseRoleState.error ??
+                'Your signed-in account does not have admin or curator permissions in public.account_roles.'}
+            </p>
+          </div>
+        ) : adminBackend === 'unauthenticated' ? (
+          <div className="rounded-2xl border border-op-border bg-op-surface p-6 text-sm text-op-text">
+            <h2 className="text-lg font-bold text-op-text">
+              Administrator Sign-In Required
+            </h2>
+            <p className="mt-2 text-xs text-op-muted">
+              Sign in with an authorized administrator or curator account to manage
+              the Supabase opportunity catalogue.
+            </p>
+            <Link
+              to="/auth"
+              className="mt-4 inline-flex items-center gap-2 rounded-xl bg-op-primary px-4 py-2 text-xs font-semibold text-op-primary-fg hover:opacity-90"
+            >
+              <span>Go to Sign In</span>
+            </Link>
+          </div>
+        ) : adminBackend === 'sqlite' && backendMode !== 'sqlite-api' ? (
           <div className="rounded-2xl border border-op-danger/35 bg-op-danger/10 p-6 text-sm text-op-danger">
             <strong>Backend API Unavailable:</strong> Admin mutations are
             disabled in static browser-only mode because authorization must be
             enforced on the server. Start the local Vite server (`npm run dev`)
             to manage the SQLite opportunity database.
           </div>
-        ) : session.loading ? (
-          <div className="rounded-2xl border border-op-border bg-op-surface p-8 text-center text-sm text-op-muted">
-            Checking administrator session...
-          </div>
-        ) : !session.authenticated ? (
+        ) : adminBackend === 'sqlite' && !session.authenticated ? (
           /* Admin Authorization Gate */
           <div className="grid gap-6 lg:grid-cols-12">
             <form
@@ -536,13 +806,19 @@ export function AdminPage() {
               <div>
                 <div className="inline-flex items-center gap-2 rounded-full border border-op-success/30 bg-op-success/10 px-3 py-1 text-xs font-semibold text-op-success">
                   <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Active Admin Session · {session.actor}</span>
+                  <span>
+                    {adminBackend === 'supabase'
+                      ? `Active ${supabaseRoleState.role ?? 'admin'} · ${user?.email ?? user?.id}`
+                      : `Active Admin Session · ${session.actor}`}
+                  </span>
                 </div>
                 <h2 className="mt-2 text-xl font-bold text-op-text">
                   Catalogue Verification &amp; Lifecycle Control
                 </h2>
                 <p className="mt-1 text-xs text-op-muted">
-                  Connected directly to the shared SQLite `opportunities` table used by Discover, Matching, Dashboard, and Tracker.
+                  {adminBackend === 'supabase'
+                    ? `Connected to ${backendTargetLabel} (public.opportunities & public.admin_audit_logs).`
+                    : 'Connected directly to the shared SQLite `opportunities` table used by Discover, Matching, Dashboard, and Tracker.'}
                 </p>
               </div>
 
@@ -559,16 +835,27 @@ export function AdminPage() {
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   <span>Add Opportunity</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleAdminSignOut}
-                  className="inline-flex items-center gap-2 rounded-xl border border-op-border bg-op-elevated px-3.5 py-2 text-xs font-medium text-op-text hover:border-op-danger/50 hover:text-op-danger"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Sign Out Admin</span>
-                </button>
+                {adminBackend === 'sqlite' ? (
+                  <button
+                    type="button"
+                    onClick={handleAdminSignOut}
+                    className="inline-flex items-center gap-2 rounded-xl border border-op-border bg-op-elevated px-3.5 py-2 text-xs font-medium text-op-text hover:border-op-danger/50 hover:text-op-danger"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Sign Out Admin</span>
+                  </button>
+                ) : null}
               </div>
             </div>
+
+            {catalogueError ? (
+              <div
+                role="alert"
+                className="rounded-2xl border border-op-danger/35 bg-op-danger/10 p-4 text-xs text-op-danger"
+              >
+                {catalogueError}
+              </div>
+            ) : null}
 
             {/* Live Admin Dashboard Metrics */}
             {stats ? (
@@ -641,6 +928,7 @@ export function AdminPage() {
                     [
                       ['all', 'All Non-Archived'],
                       ['active', 'Active'],
+                      ['stale_review', `Stale / Review (${reviewSummary.needsReviewCount})`],
                       ['pending', 'Pending Verification'],
                       ['verified', 'Verified'],
                       ['expired', 'Expired'],
@@ -680,9 +968,41 @@ export function AdminPage() {
                 </div>
               </div>
 
+              {activeTab === 'stale_review' ? (
+                <div
+                  aria-label="Freshness and lifecycle review breakdown"
+                  className="grid grid-cols-2 gap-2.5 rounded-xl border border-op-border bg-op-elevated/40 p-3 text-xs sm:grid-cols-3 lg:grid-cols-6"
+                >
+                  <div>
+                    <span className="text-op-muted">Fresh (0–30d)</span>
+                    <p className="font-bold text-op-success">{reviewSummary.freshCount}</p>
+                  </div>
+                  <div>
+                    <span className="text-op-muted">Aging (31–90d)</span>
+                    <p className="font-bold text-op-warning">{reviewSummary.agingCount}</p>
+                  </div>
+                  <div>
+                    <span className="text-op-muted">Stale (&gt;90d)</span>
+                    <p className="font-bold text-op-danger">{reviewSummary.staleCount}</p>
+                  </div>
+                  <div>
+                    <span className="text-op-muted">Never Verified</span>
+                    <p className="font-bold text-op-danger">{reviewSummary.neverVerifiedCount}</p>
+                  </div>
+                  <div>
+                    <span className="text-op-muted">Past Fixed Deadline</span>
+                    <p className="font-bold text-op-warning">{reviewSummary.pastFixedDeadlineCount}</p>
+                  </div>
+                  <div>
+                    <span className="text-op-muted">Unknown Lifecycle</span>
+                    <p className="font-bold text-op-muted">{reviewSummary.unknownLifecycleCount}</p>
+                  </div>
+                </div>
+              ) : null}
+
               {loadingCatalogue ? (
                 <p className="py-6 text-center text-sm text-op-muted">
-                  Loading catalogue from SQLite...
+                  Loading catalogue...
                 </p>
               ) : filteredOpps.length === 0 ? (
                 <p className="py-6 text-center text-sm text-op-muted">
@@ -690,7 +1010,7 @@ export function AdminPage() {
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {filteredOpps.map(({ opp, report }) => {
+                  {filteredOpps.map(({ opp, report, review }) => {
                     const sourceHost = getSafeHostname(opp.sourceUrl);
                     const applyHost = getSafeHostname(opp.officialUrl);
 
@@ -710,6 +1030,7 @@ export function AdminPage() {
                               <DeadlineBadge
                                 deadline={opp.deadline}
                                 verificationStatus={opp.verificationStatus}
+                                opportunity={opp}
                               />
                               <span className="rounded-md bg-op-surface px-2 py-0.5 text-[11px] font-medium text-op-muted">
                                 {opp.category}
@@ -745,6 +1066,12 @@ export function AdminPage() {
                                 </strong>
                               </span>
                             </div>
+
+                            {review.needsReview ? (
+                              <p className="text-[11px] text-op-secondary">
+                                Review reasons: {review.reasons.join(' · ')}
+                              </p>
+                            ) : null}
 
                             {report.missingFields.length > 0 ? (
                               <p className="flex items-center gap-1.5 text-[11px] text-op-warning">
@@ -912,11 +1239,19 @@ export function AdminPage() {
                   aria-hidden="true"
                 />
                 <h3 className="text-sm font-bold text-op-text">
-                  Admin Activity History (SQLite Audit Log)
+                  Admin Activity History (
+                  {adminBackend === 'supabase' ? 'Supabase Audit Log' : 'SQLite Audit Log'})
                 </h3>
               </div>
 
-              {auditLogs.length === 0 ? (
+              {auditError ? (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-xl border border-op-danger/35 bg-op-danger/10 p-3 text-xs text-op-danger"
+                >
+                  {auditError}
+                </div>
+              ) : auditLogs.length === 0 ? (
                 <p className="mt-4 text-xs text-op-muted">
                   No administrative mutations recorded yet. Actions (create,
                   edit, verification status update, deadline update, archive,

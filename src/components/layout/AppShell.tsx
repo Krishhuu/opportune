@@ -9,12 +9,14 @@ import {
   X,
   CheckCircle2,
   User,
+  LogOut,
 } from 'lucide-react';
 import { Sidebar } from '../navigation/Sidebar';
 import { MobileNav } from '../navigation/MobileNav';
 import { BrandMark } from '../navigation/BrandMark';
 import { ThemeSwitcher } from '../navigation/ThemeSwitcher';
 import { useOpportune } from '../../app/OpportuneContext';
+import { useAuth } from '../../app/AuthContext';
 import { formatDisplayDate } from '../../lib/formatters';
 
 export interface BreadcrumbItem {
@@ -36,8 +38,9 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const navigate = useNavigate();
-  const { opportunities, profile, savedIds, applications, toast, dismissToast } =
+  const { opportunities, profile, savedIds, applications, toast, dismissToast, showToast } =
     useOpportune();
+  const { user, isAuthenticated, authMode, signOut, exitDemoMode } = useAuth();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
@@ -222,10 +225,58 @@ export function AppShell({
                 <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-op-primary/20 text-op-primary">
                   <User className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
-                <span className="hidden sm:inline max-w-[130px] truncate">
-                  {profile.educationStage}
+                <span className="hidden sm:inline max-w-[140px] truncate">
+                  {authMode === 'authenticated'
+                    ? (user?.email ?? 'Authenticated')
+                    : authMode === 'demo'
+                      ? `Demo · ${profile.educationStage}`
+                      : 'Guest'}
                 </span>
               </Link>
+
+              {isAuthenticated ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await signOut();
+                    showToast('Signed out of your account.');
+                    navigate('/auth');
+                  }}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-op-border bg-op-surface px-2.5 text-xs font-medium text-op-muted transition-colors hover:border-op-danger/50 hover:text-op-danger"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span className="hidden md:inline">Sign Out</span>
+                </button>
+              ) : authMode === 'demo' ? (
+                <div className="hidden sm:flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      exitDemoMode();
+                      showToast('Exited Demo Mode.');
+                      navigate('/auth');
+                    }}
+                    className="inline-flex h-9 items-center rounded-xl border border-op-warning/40 bg-op-warning/10 px-2.5 text-xs font-medium text-op-warning transition-colors hover:bg-op-warning/20"
+                  >
+                    Exit Demo
+                  </button>
+                  <Link
+                    to="/auth"
+                    className="inline-flex h-9 items-center rounded-xl border border-op-border bg-op-surface px-2.5 text-xs font-medium text-op-muted transition-colors hover:border-op-primary/45 hover:text-op-text"
+                  >
+                    Sign In
+                  </Link>
+                </div>
+              ) : (
+                <Link
+                  to="/auth"
+                  className="hidden sm:inline-flex h-9 items-center rounded-xl border border-op-border bg-op-surface px-2.5 text-xs font-medium text-op-muted transition-colors hover:border-op-primary/45 hover:text-op-text"
+                >
+                  Sign In
+                </Link>
+              )}
 
               {actions ? <div className="hidden sm:flex items-center gap-2">{actions}</div> : null}
             </div>
